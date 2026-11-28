@@ -130,6 +130,7 @@ body.amp-mode .amp{display:block}
 .viz-name{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font:700 clamp(1.6rem,5vw,3.6rem)/1.1 system-ui,sans-serif;letter-spacing:-.02em;text-align:center;
   text-shadow:0 4px 30px rgba(0,0,0,.8);opacity:0;transition:opacity .8s;pointer-events:none;padding:0 16px;width:100%}
 .viz-name.show{opacity:1}
+.viz.clock .viz-name{display:none}
 @media (max-width:600px){ .viz-ui{padding:10px;gap:8px} .vbtn{width:40px;height:40px} .vsrc span{display:none} }
 
 /* ---------- Scena za tunerem: ściana, światło i drewniany blat ---------- */
@@ -405,6 +406,7 @@ body:not(.amp-on) .dial-glass{opacity:.25}
       <button class="vbtn" data-style="0" title="Ściana LED (1)" aria-label="Styl: ściana LED"><svg viewBox="0 0 24 24"><path d="M4 20v-4M4 13v-1M9 20v-8M9 9v-1M14 20v-12M14 5v-1M19 20v-6M19 11v-1"/></svg></button>
       <button class="vbtn" data-style="1" title="Lustrzane widmo (2)" aria-label="Styl: lustrzane widmo"><svg viewBox="0 0 24 24"><path d="M4 9v6M8 5v14M12 8v8M16 3v18M20 10v4"/></svg></button>
       <button class="vbtn" data-style="2" title="Pulsujący okrąg (3)" aria-label="Styl: pulsujący okrąg"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></button>
+      <button class="vbtn" data-style="3" title="Zegar i temperatura w Sieradzu (4)" aria-label="Styl: zegar i temperatura"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
     </div>
     <div class="vgroup">
       <button class="vbtn" id="vizEco" aria-pressed="false" title="Tryb oszczędny" aria-label="Tryb oszczędny"><svg viewBox="0 0 24 24"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button>
@@ -1302,10 +1304,106 @@ document.addEventListener("keydown", e => {
     g.beginPath(); g.arc(cx, cy, r * .92, 0, Math.PI * 2); g.stroke();
   }
 
+
+  // --- styl 4: bursztynowy zegar LED i temperatura w Sieradzu ---
+  // Temperatura z Open-Meteo (bezpłatne, bez klucza), odświeżana co 10 minut.
+  const AMBER = "#ffb000", AMBER_OFF = "rgba(255,176,0,.07)";
+  let temp = store.get("sieradzTemp", null), tempT = null, clockT = null;
+  async function fetchTemp(){
+    clearTimeout(tempT);
+    try {
+      const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude=51.5956&longitude=18.7302&current=temperature_2m&timezone=Europe%2FWarsaw");
+      const j = await r.json();
+      const v = j?.current?.temperature_2m;
+      if (typeof v !== "number") throw 0;
+      temp = {v, at: Date.now()}; store.set("sieradzTemp", temp);
+    } catch {}
+    tempT = setTimeout(fetchTemp, (temp && Date.now() - temp.at < 15 * 60000) ? 10 * 60000 : 60000);
+    if (open && style === 3) drawClock();
+  }
+  // segmenty a..g cyfry 7-segmentowej
+  const SEG = {"0":"abcdef","1":"bc","2":"abged","3":"abgcd","4":"fgbc","5":"afgcd","6":"afgedc","7":"abc","8":"abcdefg","9":"abcfgd","-":"g"," ":"","C":"afed"};
+  function seg7(x, y, w, h, ch, glowOn){
+    const t = Math.max(3, w * .16), gap = t * .18, hh = h / 2;
+    const bars = {
+      a: [x + t / 2 + gap, y, w - t - 2 * gap, true],  d: [x + t / 2 + gap, y + h, w - t - 2 * gap, true],
+      g: [x + t / 2 + gap, y + hh, w - t - 2 * gap, true],
+      f: [x, y + t / 2 + gap, hh - t - 2 * gap, false], b: [x + w, y + t / 2 + gap, hh - t - 2 * gap, false],
+      e: [x, y + hh + t / 2 + gap, hh - t - 2 * gap, false], c: [x + w, y + hh + t / 2 + gap, hh - t - 2 * gap, false]};
+    const lit = SEG[ch] || "";
+    for (const pass of [0, 1]) for (const k in bars){
+      const on = lit.includes(k);
+      if ((pass === 0) === on) continue;                 // najpierw zgaszone, potem świecące
+      const [bx, by, len, hor] = bars[k];
+      g.fillStyle = on ? AMBER : AMBER_OFF;
+      g.shadowBlur = on && glowOn ? t * 2.2 : 0; g.shadowColor = AMBER;
+      g.beginPath();
+      if (hor){ g.moveTo(bx, by); g.lineTo(bx + t / 2, by - t / 2); g.lineTo(bx + len - t / 2, by - t / 2); g.lineTo(bx + len, by); g.lineTo(bx + len - t / 2, by + t / 2); g.lineTo(bx + t / 2, by + t / 2); }
+      else    { g.moveTo(bx, by); g.lineTo(bx + t / 2, by + t / 2); g.lineTo(bx + t / 2, by + len - t / 2); g.lineTo(bx, by + len); g.lineTo(bx - t / 2, by + len - t / 2); g.lineTo(bx - t / 2, by + t / 2); }
+      g.closePath(); g.fill();
+    }
+    g.shadowBlur = 0;
+  }
+  function dot(x, y, r, on){
+    g.fillStyle = on ? AMBER : AMBER_OFF; g.shadowBlur = on ? r * 3 : 0; g.shadowColor = AMBER;
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); g.shadowBlur = 0;
+  }
+  // rysuje tekst cyfrowy; zwraca szerokość
+  function digits(str, x, y, w, h, measure){
+    const adv = w * 1.45; let cx = x;
+    for (const ch of str){
+      if (ch === ":" ){ if (!measure){ const on = str.blink; dot(cx + w * .2, y + h * .3, w * .09, on); dot(cx + w * .2, y + h * .7, w * .09, on); } cx += w * .55; continue; }
+      if (ch === ","){ if (!measure) dot(cx - w * .12, y + h, w * .09, true); continue; }
+      if (ch === "°"){ if (!measure){ g.strokeStyle = AMBER; g.lineWidth = Math.max(2, w * .1); g.shadowBlur = w * .3; g.shadowColor = AMBER; g.beginPath(); g.arc(cx + w * .2, y + w * .2, w * .16, 0, Math.PI * 2); g.stroke(); g.shadowBlur = 0; } cx += w * .6; continue; }
+      if (!measure) seg7(cx, y, w, h, ch, true);
+      cx += adv;
+    }
+    return cx - x - (w * .45);
+  }
+  function label(text, x, y, size, align = "center", alpha = .75){
+    g.font = `${size}px VT323, ui-monospace, monospace`; g.textAlign = align; g.textBaseline = "middle";
+    g.fillStyle = `rgba(255,176,0,${alpha})`; g.fillText(text, x, y);
+  }
+  function drawClock(){
+    g.fillStyle = "#070503"; g.fillRect(0, 0, W, H);
+    const now = new Date(), p2 = n => String(n).padStart(2, "0");
+    const portrait = H > W * 1.1;
+    // czas HH:MM (duży) i sekundy (mniejsze)
+    const hDig = Math.min(H * (portrait ? .16 : .3), W * (portrait ? .22 : .14)), wDig = hDig * .52;
+    const time = Object.assign(new String(p2(now.getHours()) + ":" + p2(now.getMinutes())), {blink: now.getMilliseconds() < 500});
+    const sec = p2(now.getSeconds()), sW = wDig * .45, sH = hDig * .45;
+    const tw = digits(time, 0, 0, wDig, hDig, true), sw = digits(sec, 0, 0, sW, sH, true);
+    const total = tw + wDig * .5 + sw;
+    const ty = portrait ? Math.max(H * .1, (H - hDig * 2.9) / 2) : H * .16;   // w pionie blok wyśrodkowany
+    const tx = (W - total) / 2;
+    digits(time, tx, ty, wDig, hDig);
+    digits(sec, tx + tw + wDig * .5, ty + hDig - sH, sW, sH);
+    // data
+    const dateTxt = now.toLocaleDateString("pl-PL", {weekday: "long", day: "numeric", month: "long", year: "numeric"});
+    label(dateTxt.toUpperCase(), W / 2, ty + hDig + hDig * .32, Math.max(16, hDig * .2));
+    // temperatura w Sieradzu
+    const fresh = temp && Date.now() - temp.at < 3 * 3600000;
+    const tStr = fresh ? (temp.v < 0 ? "-" : "") + Math.abs(temp.v).toFixed(1).replace(".", ",") + "°C" : "--,-°C";
+    const tH = hDig * .62, tWd = tH * .52;
+    const tTotal = digits(tStr, 0, 0, tWd, tH, true);
+    const yT = portrait ? ty + hDig * 1.9 : H * .62;
+    label("SIERADZ · TEMPERATURA NA ZEWNĄTRZ", W / 2, yT - tH * .45, Math.max(14, hDig * .16), "center", .6);
+    digits(tStr, (W - tTotal) / 2, yT, tWd, tH);
+    const info = fresh ? "pomiar " + new Date(temp.at).toLocaleTimeString("pl-PL", {hour: "2-digit", minute: "2-digit"}) + " · Open-Meteo" : "brak danych o pogodzie — ponowię za chwilę";
+    label(info, W / 2, yT + tH + tH * .35, Math.max(12, hDig * .11), "center", .4);
+  }
+  function startClock(){
+    clearTimeout(clockT);
+    if (!open || style !== 3) return;
+    drawClock();
+    clockT = setTimeout(startClock, 500 - Date.now() % 500 + 5);   // 2 razy na sekundę (mruganie dwukropka)
+  }
+
   const tmp = new Float32Array(N);
   function frame(t){
     raf = null;
     if (!open) return;
+    if (style === 3){ startClock(); return; }               // zegar odświeża się sam, bez animacji dźwięku
     const fps = reduce ? 15 : eco ? 20 : 30;
     if (t - lastT < 1000 / fps - 2){ raf = requestAnimationFrame(frame); return; }
     lastT = t;
@@ -1336,6 +1434,8 @@ document.addEventListener("keydown", e => {
   }
   function setStyle(i){
     style = i; store.set("vizStyle", i);
+    viz.classList.toggle("clock", i === 3);
+    if (i === 3){ if (!temp || Date.now() - temp.at > 10 * 60000) fetchTemp(); else if (!tempT) tempT = setTimeout(fetchTemp, 10 * 60000 - (Date.now() - temp.at)); }
     viz.querySelectorAll("[data-style]").forEach(b => b.setAttribute("aria-pressed", +b.dataset.style === i));
     kick(); if (!document.body.classList.contains("playing")) frame(performance.now() + 1000);
   }
@@ -1361,6 +1461,7 @@ document.addEventListener("keydown", e => {
   function closeViz(){
     if (!open) return;
     open = false; viz.hidden = true; document.body.classList.remove("viz-open");
+    clearTimeout(clockT); clearTimeout(tempT); tempT = null;
     if (document.fullscreenElement){ weFs = false; document.exitFullscreen().catch(() => {}); }
     try { wakeLock?.release(); } catch {} wakeLock = null;
     if (window.ampKick) ampKick();
@@ -1382,7 +1483,7 @@ document.addEventListener("keydown", e => {
     if (!open) return;
     wake();
     if (e.key === "Escape") closeViz();
-    else if (["1", "2", "3"].includes(e.key)) setStyle(+e.key - 1);
+    else if (["1", "2", "3", "4"].includes(e.key)) setStyle(+e.key - 1);
     else if (e.key === "ArrowLeft") $("#vizPrev").click();
     else if (e.key === "ArrowRight") $("#vizNext").click();
   });
