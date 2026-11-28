@@ -1307,20 +1307,41 @@ document.addEventListener("keydown", e => {
 
   // --- styl 4: bursztynowy zegar LED i temperatura w Sieradzu ---
   // Temperatura z Open-Meteo (bezpłatne, bez klucza), odświeżana co 10 minut.
-  const AMBER = "#d47a00", AMBER_OFF = "rgba(212,122,0,.08)";   // ciemniejszy bursztyn
+  const AMBER = "#b86400", AMBER_OFF = "rgba(184,100,0,.09)";   // ciemny bursztyn
   let temp = store.get("sieradzTemp", null), tempT = null, clockT = null;
   async function fetchTemp(){
     clearTimeout(tempT);
     try {
-      const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude=51.5956&longitude=18.7302&current=temperature_2m&timezone=Europe%2FWarsaw");
+      const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude=51.5956&longitude=18.7302&current=temperature_2m" +
+        "&daily=temperature_2m_min,temperature_2m_max,weather_code,precipitation_probability_max&forecast_days=2&timezone=Europe%2FWarsaw");
       const j = await r.json();
       const v = j?.current?.temperature_2m;
       if (typeof v !== "number") throw 0;
-      temp = {v, at: Date.now()}; store.set("sieradzTemp", temp);
+      const d = j.daily || {};
+      const tmr = typeof d.temperature_2m_max?.[1] === "number"
+        ? {min: d.temperature_2m_min[1], max: d.temperature_2m_max[1], code: d.weather_code?.[1], pp: d.precipitation_probability_max?.[1], day: d.time?.[1]}
+        : null;
+      temp = {v, at: Date.now(), tmr}; store.set("sieradzTemp", temp);
     } catch {}
     tempT = setTimeout(fetchTemp, (temp && Date.now() - temp.at < 15 * 60000) ? 10 * 60000 : 60000);
     if (open && style === 3) drawClock();
   }
+  // opis pogody wg kodów WMO (Open-Meteo)
+  function wmo(c){
+    if (c === 0) return "BEZCHMURNIE";
+    if (c === 1) return "PRZEWAŻNIE POGODNIE";
+    if (c === 2) return "CZĘŚCIOWE ZACHMURZENIE";
+    if (c === 3) return "POCHMURNO";
+    if (c === 45 || c === 48) return "MGŁA";
+    if (c >= 51 && c <= 57) return "MŻAWKA";
+    if (c >= 61 && c <= 67) return c >= 66 ? "MARZNĄCY DESZCZ" : "DESZCZ";
+    if (c >= 71 && c <= 77) return "ŚNIEG";
+    if (c >= 80 && c <= 82) return "PRZELOTNY DESZCZ";
+    if (c === 85 || c === 86) return "PRZELOTNY ŚNIEG";
+    if (c >= 95) return "BURZA";
+    return "";
+  }
+  const deg = n => (Math.round(n) > 0 ? "+" : "") + Math.round(n) + "°";
   // segmenty a..g cyfry 7-segmentowej
   const SEG = {"0":"abcdef","1":"bc","2":"abged","3":"abgcd","4":"fgbc","5":"afgcd","6":"afgedc","7":"abc","8":"abcdefg","9":"abcfgd","-":"g"," ":"","C":"afed"};
   function seg7(x, y, w, h, ch, glowOn){
@@ -1362,17 +1383,17 @@ document.addEventListener("keydown", e => {
   }
   function label(text, x, y, size, align = "center", alpha = .75){
     g.font = `${size}px VT323, ui-monospace, monospace`; g.textAlign = align; g.textBaseline = "middle";
-    g.fillStyle = `rgba(212,122,0,${alpha})`; g.fillText(text, x, y);
+    g.fillStyle = `rgba(184,100,0,${alpha})`; g.fillText(text, x, y);
   }
   function drawClock(){
     g.fillStyle = "#070503"; g.fillRect(0, 0, W, H);
     const now = new Date(), p2 = n => String(n).padStart(2, "0");
     const portrait = H > W * 1.1;
     // czas HH:MM (duży) i sekundy (mniejsze)
-    const hDig = Math.min(H * (portrait ? .16 : .27), W * (portrait ? .25 : .17)), wDig = hDig * .52;
+    const hDig = Math.min(H * (portrait ? .16 : .25), W * (portrait ? .25 : .17)), wDig = hDig * .52;
     const time = p2(now.getHours()) + ":" + p2(now.getMinutes());   // bez sekund, dwukropek świeci stale
     const tw = digits(time, 0, 0, wDig, hDig, true);
-    const ty = Math.max(H * .08, (H - hDig * 2.9) / 2);   // cały blok (zegar, data, temperatura) wyśrodkowany
+    const ty = Math.max(H * .06, (H - hDig * 3.3) / 2);   // cały blok (zegar, data, temperatura, prognoza) wyśrodkowany
     digits(time, (W - tw) / 2, ty, wDig, hDig);
     // data
     const dateTxt = now.toLocaleDateString("pl-PL", {weekday: "long", day: "numeric", month: "long", year: "numeric"});
@@ -1385,8 +1406,12 @@ document.addEventListener("keydown", e => {
     const yT = ty + hDig * 1.9;
     label("SIERADZ · TEMPERATURA NA ZEWNĄTRZ", W / 2, yT - tH * .45, Math.max(14, hDig * .16), "center", .6);
     digits(tStr, (W - tTotal) / 2, yT, tWd, tH);
+    // prognoza na jutro
+    const f = fresh && temp.tmr;
+    const fc = f ? `JUTRO: ${deg(f.min)} / ${deg(f.max)}` + (wmo(f.code) ? " · " + wmo(f.code) : "") + (typeof f.pp === "number" ? ` · OPADY ${f.pp}%` : "") : "JUTRO: BRAK PROGNOZY";
+    label(fc, W / 2, yT + tH + tH * .42, Math.max(15, Math.min(hDig * .19, W / fc.length * 1.4)), "center", .9);
     const info = fresh ? "pomiar " + new Date(temp.at).toLocaleTimeString("pl-PL", {hour: "2-digit", minute: "2-digit"}) + " · Open-Meteo" : "brak danych o pogodzie — ponowię za chwilę";
-    label(info, W / 2, yT + tH + tH * .35, Math.max(12, hDig * .11), "center", .4);
+    label(info, W / 2, yT + tH + tH * .85, Math.max(12, hDig * .1), "center", .4);
   }
   function startClock(){
     clearTimeout(clockT);
