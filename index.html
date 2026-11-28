@@ -1307,7 +1307,7 @@ document.addEventListener("keydown", e => {
 
   // --- styl 4: bursztynowy zegar LED i temperatura w Sieradzu ---
   // Temperatura z Open-Meteo (bezpłatne, bez klucza), odświeżana co 10 minut.
-  const AMBER = "#ffb000", AMBER_OFF = "rgba(255,176,0,.07)";
+  const AMBER = "#d47a00", AMBER_OFF = "rgba(212,122,0,.08)";   // ciemniejszy bursztyn
   let temp = store.get("sieradzTemp", null), tempT = null, clockT = null;
   async function fetchTemp(){
     clearTimeout(tempT);
@@ -1352,7 +1352,7 @@ document.addEventListener("keydown", e => {
   function digits(str, x, y, w, h, measure){
     const adv = w * 1.45; let cx = x;
     for (const ch of str){
-      if (ch === ":" ){ if (!measure){ const on = str.blink; dot(cx + w * .2, y + h * .3, w * .09, on); dot(cx + w * .2, y + h * .7, w * .09, on); } cx += w * .55; continue; }
+      if (ch === ":" ){ if (!measure){ const on = true; dot(cx + w * .2, y + h * .3, w * .09, on); dot(cx + w * .2, y + h * .7, w * .09, on); } cx += w * .55; continue; }
       if (ch === ","){ if (!measure) dot(cx - w * .12, y + h, w * .09, true); continue; }
       if (ch === "°"){ if (!measure){ g.strokeStyle = AMBER; g.lineWidth = Math.max(2, w * .1); g.shadowBlur = w * .3; g.shadowColor = AMBER; g.beginPath(); g.arc(cx + w * .2, y + w * .2, w * .16, 0, Math.PI * 2); g.stroke(); g.shadowBlur = 0; } cx += w * .6; continue; }
       if (!measure) seg7(cx, y, w, h, ch, true);
@@ -1362,22 +1362,18 @@ document.addEventListener("keydown", e => {
   }
   function label(text, x, y, size, align = "center", alpha = .75){
     g.font = `${size}px VT323, ui-monospace, monospace`; g.textAlign = align; g.textBaseline = "middle";
-    g.fillStyle = `rgba(255,176,0,${alpha})`; g.fillText(text, x, y);
+    g.fillStyle = `rgba(212,122,0,${alpha})`; g.fillText(text, x, y);
   }
   function drawClock(){
     g.fillStyle = "#070503"; g.fillRect(0, 0, W, H);
     const now = new Date(), p2 = n => String(n).padStart(2, "0");
     const portrait = H > W * 1.1;
     // czas HH:MM (duży) i sekundy (mniejsze)
-    const hDig = Math.min(H * (portrait ? .16 : .3), W * (portrait ? .22 : .14)), wDig = hDig * .52;
-    const time = Object.assign(new String(p2(now.getHours()) + ":" + p2(now.getMinutes())), {blink: now.getMilliseconds() < 500});
-    const sec = p2(now.getSeconds()), sW = wDig * .45, sH = hDig * .45;
-    const tw = digits(time, 0, 0, wDig, hDig, true), sw = digits(sec, 0, 0, sW, sH, true);
-    const total = tw + wDig * .5 + sw;
-    const ty = portrait ? Math.max(H * .1, (H - hDig * 2.9) / 2) : H * .16;   // w pionie blok wyśrodkowany
-    const tx = (W - total) / 2;
-    digits(time, tx, ty, wDig, hDig);
-    digits(sec, tx + tw + wDig * .5, ty + hDig - sH, sW, sH);
+    const hDig = Math.min(H * (portrait ? .16 : .27), W * (portrait ? .25 : .17)), wDig = hDig * .52;
+    const time = p2(now.getHours()) + ":" + p2(now.getMinutes());   // bez sekund, dwukropek świeci stale
+    const tw = digits(time, 0, 0, wDig, hDig, true);
+    const ty = Math.max(H * .08, (H - hDig * 2.9) / 2);   // cały blok (zegar, data, temperatura) wyśrodkowany
+    digits(time, (W - tw) / 2, ty, wDig, hDig);
     // data
     const dateTxt = now.toLocaleDateString("pl-PL", {weekday: "long", day: "numeric", month: "long", year: "numeric"});
     label(dateTxt.toUpperCase(), W / 2, ty + hDig + hDig * .32, Math.max(16, hDig * .2));
@@ -1386,7 +1382,7 @@ document.addEventListener("keydown", e => {
     const tStr = fresh ? (temp.v < 0 ? "-" : "") + Math.abs(temp.v).toFixed(1).replace(".", ",") + "°C" : "--,-°C";
     const tH = hDig * .62, tWd = tH * .52;
     const tTotal = digits(tStr, 0, 0, tWd, tH, true);
-    const yT = portrait ? ty + hDig * 1.9 : H * .62;
+    const yT = ty + hDig * 1.9;
     label("SIERADZ · TEMPERATURA NA ZEWNĄTRZ", W / 2, yT - tH * .45, Math.max(14, hDig * .16), "center", .6);
     digits(tStr, (W - tTotal) / 2, yT, tWd, tH);
     const info = fresh ? "pomiar " + new Date(temp.at).toLocaleTimeString("pl-PL", {hour: "2-digit", minute: "2-digit"}) + " · Open-Meteo" : "brak danych o pogodzie — ponowię za chwilę";
@@ -1396,7 +1392,7 @@ document.addEventListener("keydown", e => {
     clearTimeout(clockT);
     if (!open || style !== 3) return;
     drawClock();
-    clockT = setTimeout(startClock, 500 - Date.now() % 500 + 5);   // 2 razy na sekundę (mruganie dwukropka)
+    clockT = setTimeout(startClock, 60000 - Date.now() % 60000 + 20);   // rysujemy raz na minutę, na jej początku
   }
 
   const tmp = new Float32Array(N);
