@@ -122,6 +122,8 @@ body.amp-mode .amp{display:block}
 .vbtn.big{width:56px;height:56px;border-radius:50%;background:#dc143c;border-color:transparent}
 .vbtn.big svg{fill:currentColor;stroke:none}
 .vbtn[aria-pressed="true"]{background:#e8ecf3;color:#0b0c10}
+#vizAwake[aria-pressed="true"]{background:#d47a00;border-color:transparent;color:#140b00}
+.vbtn:disabled{opacity:.35;cursor:not-allowed}
 .vbtn:focus-visible{outline:3px solid #ff8a3d;outline-offset:2px}
 .vsrc{display:flex;align-items:center;gap:8px;font-size:.8rem;color:#aab2c0;min-width:0;flex:1}
 .vsrc i{flex:none;width:9px;height:9px;border-radius:50%;background:#6b7280}
@@ -291,6 +293,8 @@ body:not(.amp-on) .dial-glass{opacity:.25}
   <symbol id="i-list" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
   <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+  <symbol id="i-awake" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/><circle cx="12" cy="10" r="2.5"/><path d="M12 5.5v1M12 13.5v1M7.5 10h1M15.5 10h1"/></symbol>
+  <symbol id="i-sleep" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M14.5 7.5a3 3 0 1 0 0 5 3.5 3.5 0 0 1 0-5z"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2z"/></symbol>
   <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4.5" width="4" height="15" rx="1.2"/><rect x="14" y="4.5" width="4" height="15" rx="1.2"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 2.8l2.85 5.78 6.38.93-4.62 4.5 1.09 6.35L12 17.36l-5.7 3 1.09-6.35-4.62-4.5 6.38-.93z"/></symbol>
@@ -419,6 +423,7 @@ body:not(.amp-on) .dial-glass{opacity:.25}
     <button class="vbtn big" id="vizPlay" title="Odtwórz / pauza (spacja)" aria-label="Odtwórz lub wstrzymaj"><svg viewBox="0 0 24 24"><use href="#i-play"/></svg></button>
     <button class="vbtn" id="vizNext" title="Następna stacja (→)" aria-label="Następna stacja"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
     <span class="vstation" id="vizStation"></span>
+    <button class="vbtn" id="vizAwake" aria-pressed="true" title="Ekran nie wygasa — kliknij, aby pozwolić na wygaszanie" aria-label="Nie wygaszaj ekranu"><svg viewBox="0 0 24 24"><use href="#i-awake"/></svg></button>
   </div>
 </div>
 <main id="list"></main>
@@ -1611,8 +1616,24 @@ document.addEventListener("keydown", e => {
     viz.classList.remove("idle");
     clearTimeout(idleT); idleT = setTimeout(() => viz.classList.add("idle"), 3000);
   }
+  // Wygaszanie ekranu: domyślnie blokowane, przycisk w prawym dolnym rogu pozwala to zmienić (ustawienie zapamiętane)
+  let keepAwake = store.get("vizAwake", true);
+  const canLock = "wakeLock" in navigator;
+  function syncAwake(){
+    const b = $("#vizAwake");
+    b.disabled = !canLock;
+    b.setAttribute("aria-pressed", canLock && keepAwake);
+    b.querySelector("use").setAttribute("href", keepAwake ? "#i-awake" : "#i-sleep");
+    b.title = !canLock ? "Ta przeglądarka nie pozwala stronie blokować wygaszania ekranu"
+      : keepAwake ? "Ekran nie wygasa — kliknij, aby pozwolić na wygaszanie" : "Ekran może się wygasić — kliknij, aby go nie wygaszać";
+    b.setAttribute("aria-label", keepAwake ? "Nie wygaszaj ekranu (włączone)" : "Nie wygaszaj ekranu (wyłączone)");
+  }
   async function lockScreen(){
-    try { if (open && "wakeLock" in navigator && document.visibilityState === "visible") wakeLock = await navigator.wakeLock.request("screen"); } catch {}
+    if (!keepAwake || wakeLock) return;
+    try { if (open && canLock && document.visibilityState === "visible"){
+      wakeLock = await navigator.wakeLock.request("screen");
+      wakeLock.addEventListener("release", () => { wakeLock = null; });   // system zwalnia blokadę np. po zmianie karty
+    } } catch { wakeLock = null; }
   }
   function syncPlay(){
     const on = document.body.classList.contains("playing");
@@ -1636,6 +1657,11 @@ document.addEventListener("keydown", e => {
   }
 
   $("#vizBtn").onclick = openViz;
+  $("#vizAwake").onclick = () => {
+    keepAwake = !keepAwake; store.set("vizAwake", keepAwake); syncAwake();
+    if (keepAwake) lockScreen(); else { try { wakeLock?.release(); } catch {} wakeLock = null; }
+  };
+  syncAwake();
   $("#vizBack").onclick = closeViz;
   viz.querySelectorAll("[data-style]").forEach(b => b.onclick = () => setStyle(+b.dataset.style));
   $("#vizEco").onclick = () => { eco = !eco; store.set("vizEco", eco); $("#vizEco").setAttribute("aria-pressed", eco); resize(); kick(); };
