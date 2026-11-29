@@ -1392,10 +1392,10 @@ document.addEventListener("keydown", e => {
     const now = new Date(), p2 = n => String(n).padStart(2, "0");
     const portrait = H > W * 1.1;
     // czas HH:MM (duży) i sekundy (mniejsze)
-    const hDig = Math.min(H * (portrait ? .16 : .25), W * (portrait ? .25 : .17)), wDig = hDig * .52;
+    const hDig = Math.min(H * (portrait ? .16 : .215), W * (portrait ? .25 : .17)), wDig = hDig * .52;   // tak, by cały blok zmieścił się w pionie
     const time = p2(now.getHours()) + ":" + p2(now.getMinutes());   // bez sekund, dwukropek świeci stale
     const tw = digits(time, 0, 0, wDig, hDig, true);
-    const ty = Math.max(H * .05, (H - hDig * (portrait ? 4.3 : 3.75)) / 2);   // cały blok (zegar, data, temperatura, prognoza) wyśrodkowany
+    const ty = Math.max(H * .05, (H - hDig * (portrait ? 4.3 : 4.15)) / 2);   // cały blok (zegar, data, temperatura, prognoza) wyśrodkowany
     digits(time, (W - tw) / 2, ty, wDig, hDig);
     // data
     const dateTxt = now.toLocaleDateString("pl-PL", {weekday: "long", day: "numeric", month: "long", year: "numeric"});
@@ -1426,13 +1426,94 @@ document.addEventListener("keydown", e => {
       digits(parts[0], sx, dy, fW, fH);
       label("/", sx + w1 + gap / 2, dy + fH / 2, fH * .7, "center", .6);
       digits(parts[1], sx + w1 + gap, dy, fW, fH);
-      const desc = dd ? [wmo(dd.code), typeof dd.pp === "number" ? `OPADY ${dd.pp}%` : ""].filter(Boolean).join(" · ") : "";
-      if (desc) label(desc, cx, dy + fH + lblSize * .95, Math.max(11, Math.min(lblSize * .8, colW / desc.length * 1.55)), "center", .6);
+      if (dd){                                          // ikona pogody i kropla z szansą opadów
+        const is = Math.min(lblSize * 2.8, colW * .32), iy = dy + fH + is * .62;
+        weatherIcon(dd.code, cx - is * .6, iy, is);
+        rainChance(dd.pp, cx + is * .02, iy, lblSize * 1.2, "left");
+      }
     }
-    const yInfo = yR + lblSize * 1.15 + fH + lblSize * 2.7;
+    const yInfo = yR + lblSize * 1.15 + fH + Math.min(lblSize * 2.8, colW * .32) * 1.35 + lblSize * .6;
     const info = fresh ? "pomiar " + new Date(temp.at).toLocaleTimeString("pl-PL", {hour: "2-digit", minute: "2-digit"}) + " · Open-Meteo" : "brak danych o pogodzie — ponowię za chwilę";
     label(info, W / 2, yInfo, Math.max(12, hDig * .1), "center", .4);
   }
+  // --- ikony pogody rysowane bursztynową linią (zamiast opisów) ---
+  function iconKind(c){
+    if (c === 0) return "sun";
+    if (c === 1 || c === 2) return "partly";
+    if (c === 3) return "cloud";
+    if (c === 45 || c === 48) return "fog";
+    if (c >= 51 && c <= 57) return "drizzle";
+    if (c === 66 || c === 67) return "sleet";
+    if (c >= 61 && c <= 65) return "rain";
+    if (c >= 71 && c <= 77) return "snow";
+    if (c >= 80 && c <= 82) return "showers";
+    if (c === 85 || c === 86) return "snowshowers";
+    if (c >= 95) return "storm";
+    return "cloud";
+  }
+  function weatherIcon(code, cx, cy, s){
+    const k = iconKind(code), lw = Math.max(1.5, s * .07);
+    g.save();
+    g.strokeStyle = AMBER; g.fillStyle = AMBER; g.lineWidth = lw; g.lineCap = "round"; g.lineJoin = "round";
+    g.shadowBlur = s * .15; g.shadowColor = AMBER;
+    const sun = (x, y, r) => {
+      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke();
+      for (let i = 0; i < 8; i++){ const a = i * Math.PI / 4;
+        g.beginPath(); g.moveTo(x + Math.cos(a) * r * 1.45, y + Math.sin(a) * r * 1.45); g.lineTo(x + Math.cos(a) * r * 1.9, y + Math.sin(a) * r * 1.9); g.stroke(); }
+    };
+    const cloud = (x, y, w) => {                         // chmura: podstawa + trzy łuki
+      const h = w * .5;
+      g.beginPath();
+      g.moveTo(x - w * .42, y + h * .45);
+      g.arc(x - w * .25, y + h * .1, h * .36, Math.PI * .5, Math.PI * 1.5);
+      g.arc(x + w * .02, y - h * .12, h * .5, Math.PI * 1.1, Math.PI * 1.95);
+      g.arc(x + w * .28, y + h * .12, h * .33, Math.PI * 1.5, Math.PI * .5);
+      g.closePath();
+      g.save(); g.shadowBlur = 0; g.fillStyle = "#070503"; g.fill(); g.restore();   // chmura zasłania słońce
+      g.stroke();
+    };
+    const drops = (x, y, n, len) => { for (let i = 0; i < n; i++){ const dx = (i - (n - 1) / 2) * s * .2;
+      g.beginPath(); g.moveTo(x + dx + len * .25, y); g.lineTo(x + dx - len * .25, y + len); g.stroke(); } };
+    const dots = (x, y, n) => { for (let i = 0; i < n; i++){ const dx = (i - (n - 1) / 2) * s * .2;
+      g.beginPath(); g.arc(x + dx, y + (i % 2) * s * .08, lw * .7, 0, Math.PI * 2); g.fill(); } };
+    const flakes = (x, y, n) => { for (let i = 0; i < n; i++){ const fx = x + (i - (n - 1) / 2) * s * .24, fy = y + (i % 2) * s * .1, r = s * .07;
+      for (let a = 0; a < 3; a++){ const t = a * Math.PI / 3; g.beginPath(); g.moveTo(fx - Math.cos(t) * r, fy - Math.sin(t) * r); g.lineTo(fx + Math.cos(t) * r, fy + Math.sin(t) * r); g.stroke(); } } };
+    const top = cy - s * .12;
+    switch (k){
+      case "sun": sun(cx, cy, s * .2); break;
+      case "partly": sun(cx - s * .18, cy - s * .16, s * .15); cloud(cx + s * .06, cy + s * .08, s * .75); break;
+      case "cloud": cloud(cx, cy, s * .85); break;
+      case "fog": for (let i = 0; i < 4; i++){ const y = cy - s * .27 + i * s * .18, o = (i % 2) * s * .08;
+        g.beginPath(); g.moveTo(cx - s * .38 + o, y); g.lineTo(cx + s * .38 - (s * .08 - o), y); g.stroke(); } break;
+      case "drizzle": cloud(cx, top, s * .8); dots(cx, cy + s * .3, 3); break;
+      case "rain": cloud(cx, top, s * .8); drops(cx, cy + s * .2, 3, s * .22); break;
+      case "showers": sun(cx - s * .2, top - s * .14, s * .12); cloud(cx + s * .04, top, s * .72); drops(cx + s * .04, cy + s * .2, 2, s * .22); break;
+      case "sleet": cloud(cx, top, s * .8); drops(cx - s * .1, cy + s * .2, 2, s * .2); flakes(cx + s * .2, cy + s * .3, 1); break;
+      case "snow": cloud(cx, top, s * .8); flakes(cx, cy + s * .3, 3); break;
+      case "snowshowers": sun(cx - s * .2, top - s * .14, s * .12); cloud(cx + s * .04, top, s * .72); flakes(cx + s * .04, cy + s * .3, 2); break;
+      case "storm": cloud(cx, top, s * .8);
+        g.beginPath(); g.moveTo(cx + s * .04, cy + s * .08); g.lineTo(cx - s * .1, cy + s * .3); g.lineTo(cx + s * .03, cy + s * .3); g.lineTo(cx - s * .08, cy + s * .48); g.stroke(); break;
+    }
+    g.restore();
+  }
+  // kropla + procent szansy opadów
+  function rainChance(pp, x, y, s, align){
+    if (typeof pp !== "number") return 0;
+    const txt = pp + "%", size = s * .9;
+    g.font = `${size}px VT323, ui-monospace, monospace`;
+    const tw = g.measureText(txt).width, total = s * .55 + s * .25 + tw;
+    const sx = align === "center" ? x - total / 2 : x;
+    g.save(); g.fillStyle = AMBER; g.shadowBlur = s * .3; g.shadowColor = AMBER;
+    const dx = sx + s * .27, dy = y;
+    g.beginPath(); g.moveTo(dx, dy - s * .42);
+    g.bezierCurveTo(dx + s * .05, dy - s * .2, dx + s * .3, dy - s * .02, dx + s * .27, dy + s * .16);
+    g.arc(dx, dy + s * .16, s * .27, 0, Math.PI);
+    g.bezierCurveTo(dx - s * .3, dy - s * .02, dx - s * .05, dy - s * .2, dx, dy - s * .42);
+    g.globalAlpha = pp >= 50 ? 1 : .55; g.fill(); g.restore();
+    label(txt, sx + s * .8, y, size, "left", .8);
+    return total;
+  }
+
   // telefon w pionie: każdy dzień w osobnym wierszu — nazwa i opis po lewej, temperatury po prawej
   function dayName(dd, i){
     return !dd ? ["JUTRO", "POJUTRZE", "ZA 3 DNI"][i]
@@ -1444,8 +1525,10 @@ document.addEventListener("keydown", e => {
     for (let i = 0; i < 3; i++){
       const dd = days && days[i], y = y0 + i * rowH;
       label(dayName(dd, i), left, y + fH * .3, lbl, "left", .8);
-      const desc = dd ? [wmo(dd.code), typeof dd.pp === "number" ? `OPADY ${dd.pp}%` : ""].filter(Boolean).join(" · ") : "";
-      if (desc) label(desc, left, y + fH * .85, Math.max(11, lbl * .72), "left", .55);
+      if (dd){
+        rainChance(dd.pp, left, y + fH * .95, lbl * .85, "left");
+        weatherIcon(dd.code, W * .47, y + fH * .5, fH * 1.5);
+      }
       const parts = dd ? [`${Math.round(dd.min)}°`, `${Math.round(dd.max)}°`] : ["--°", "--°"];
       const w1 = digits(parts[0], 0, 0, fW, fH, true), w2 = digits(parts[1], 0, 0, fW, fH, true), gap = fW * .9;
       const sx = right - (w1 + gap + w2);
