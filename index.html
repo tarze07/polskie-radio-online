@@ -1312,8 +1312,8 @@ document.addEventListener("keydown", e => {
   async function fetchTemp(){
     clearTimeout(tempT);
     try {
-      const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude=51.5956&longitude=18.7302&current=temperature_2m" +
-        "&daily=temperature_2m_min,temperature_2m_max,weather_code,precipitation_probability_max&forecast_days=4&timezone=Europe%2FWarsaw");
+      const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude=51.5956&longitude=18.7302&current=temperature_2m,weather_code,is_day" +
+        "&daily=temperature_2m_min,temperature_2m_max,weather_code,precipitation_probability_max&forecast_days=6&timezone=Europe%2FWarsaw");
       const j = await r.json();
       const v = j?.current?.temperature_2m;
       if (typeof v !== "number") throw 0;
@@ -1321,9 +1321,9 @@ document.addEventListener("keydown", e => {
       const tmr = typeof d.temperature_2m_max?.[1] === "number"
         ? {min: d.temperature_2m_min[1], max: d.temperature_2m_max[1], code: d.weather_code?.[1], pp: d.precipitation_probability_max?.[1], day: d.time?.[1]}
         : null;
-      const days = [1, 2, 3].filter(i => typeof d.temperature_2m_max?.[i] === "number").map(i => (
+      const days = [1, 2, 3, 4, 5].filter(i => typeof d.temperature_2m_max?.[i] === "number").map(i => (
         {min: d.temperature_2m_min[i], max: d.temperature_2m_max[i], code: d.weather_code?.[i], pp: d.precipitation_probability_max?.[i], day: d.time?.[i]}));
-      temp = {v, at: Date.now(), tmr, days}; store.set("sieradzTemp", temp);
+      temp = {v, code: j.current.weather_code, isDay: j.current.is_day, at: Date.now(), tmr, days}; store.set("sieradzTemp", temp);
     } catch {}
     tempT = setTimeout(fetchTemp, (temp && Date.now() - temp.at < 15 * 60000) ? 10 * 60000 : 60000);
     if (open && style === 3) drawClock();
@@ -1387,56 +1387,6 @@ document.addEventListener("keydown", e => {
     g.font = `${size}px VT323, ui-monospace, monospace`; g.textAlign = align; g.textBaseline = "middle";
     g.fillStyle = `rgba(184,100,0,${alpha})`; g.fillText(text, x, y);
   }
-  function drawClock(){
-    g.fillStyle = "#070503"; g.fillRect(0, 0, W, H);
-    const now = new Date(), p2 = n => String(n).padStart(2, "0");
-    const portrait = H > W * 1.1;
-    // czas HH:MM (duży) i sekundy (mniejsze)
-    const hDig = Math.min(H * (portrait ? .16 : .215), W * (portrait ? .25 : .17)), wDig = hDig * .52;   // tak, by cały blok zmieścił się w pionie
-    const time = p2(now.getHours()) + ":" + p2(now.getMinutes());   // bez sekund, dwukropek świeci stale
-    const tw = digits(time, 0, 0, wDig, hDig, true);
-    const ty = Math.max(H * .05, (H - hDig * (portrait ? 4.3 : 4.15)) / 2);   // cały blok (zegar, data, temperatura, prognoza) wyśrodkowany
-    digits(time, (W - tw) / 2, ty, wDig, hDig);
-    // data
-    const dateTxt = now.toLocaleDateString("pl-PL", {weekday: "long", day: "numeric", month: "long", year: "numeric"});
-    label(dateTxt.toUpperCase(), W / 2, ty + hDig + hDig * .32, Math.max(16, hDig * .2));
-    // temperatura w Sieradzu
-    const fresh = temp && Date.now() - temp.at < 3 * 3600000;
-    const tStr = fresh ? (temp.v < 0 ? "-" : "") + Math.abs(temp.v).toFixed(1).replace(".", ",") + "°C" : "--,-°C";
-    const tH = hDig * .62, tWd = tH * .52;
-    const tTotal = digits(tStr, 0, 0, tWd, tH, true);
-    const yT = ty + hDig * 1.9;
-    label("SIERADZ · TEMPERATURA NA ZEWNĄTRZ", W / 2, yT - tH * .45, Math.max(14, hDig * .16), "center", .6);
-    digits(tStr, (W - tTotal) / 2, yT, tWd, tH);
-    // dolny wiersz: prognoza na 3 kolejne dni (cyfry LED mniejsze niż temperatura)
-    const days = fresh && temp.days?.length ? temp.days : null;
-    if (portrait){ drawDaysRows(days, yT + tH + tH * .45, tH, hDig); return; }
-    const cols = 3, colW = Math.min(W, tTotal * 2.6) / cols, x0 = (W - colW * cols) / 2;
-    const fH = Math.min(tH * .55, colW / 4.4 / .52), fW = fH * .52;      // wysokość cyfr dopasowana do kolumny
-    const yR = yT + tH + tH * .38;                                       // górna krawędź wiersza
-    const lblSize = Math.max(13, Math.min(fH * .38, hDig * .17));
-    for (let i = 0; i < cols; i++){
-      const cx = x0 + colW * (i + .5), dd = days && days[i];
-      const name = dayName(dd, i);
-      label(name, cx, yR + lblSize * .5, lblSize, "center", .75);
-      const fStr = dd ? `${Math.round(dd.min)}°/${Math.round(dd.max)}°` : "--°/--°";
-      const parts = fStr.split("/");
-      const w1 = digits(parts[0], 0, 0, fW, fH, true), w2 = digits(parts[1], 0, 0, fW, fH, true), gap = fW * .9;
-      const sx = cx - (w1 + gap + w2) / 2, dy = yR + lblSize * 1.15;
-      digits(parts[0], sx, dy, fW, fH);
-      label("/", sx + w1 + gap / 2, dy + fH / 2, fH * .7, "center", .6);
-      digits(parts[1], sx + w1 + gap, dy, fW, fH);
-      if (dd){                                          // ikona pogody i kropla z szansą opadów
-        const is = Math.min(lblSize * 2.8, colW * .32), iy = dy + fH + is * .62;
-        weatherIcon(dd.code, cx - is * .6, iy, is);
-        rainChance(dd.pp, cx + is * .02, iy, lblSize * 1.2, "left");
-      }
-    }
-    const yInfo = yR + lblSize * 1.15 + fH + Math.min(lblSize * 2.8, colW * .32) * 1.35 + lblSize * .6;
-    const info = fresh ? "pomiar " + new Date(temp.at).toLocaleTimeString("pl-PL", {hour: "2-digit", minute: "2-digit"}) + " · Open-Meteo" : "brak danych o pogodzie — ponowię za chwilę";
-    label(info, W / 2, yInfo, Math.max(12, hDig * .1), "center", .4);
-  }
-  // --- ikony pogody rysowane bursztynową linią (zamiast opisów) ---
   function iconKind(c){
     if (c === 0) return "sun";
     if (c === 1 || c === 2) return "partly";
@@ -1451,8 +1401,11 @@ document.addEventListener("keydown", e => {
     if (c >= 95) return "storm";
     return "cloud";
   }
-  function weatherIcon(code, cx, cy, s){
-    const k = iconKind(code), lw = Math.max(1.5, s * .07);
+  function weatherIcon(code, cx, cy, s, night){
+    let k = iconKind(code);
+    if (night && k === "sun") k = "moon";
+    if (night && k === "partly") k = "moonpartly";
+    const lw = Math.max(1.5, s * .07);
     g.save();
     g.strokeStyle = AMBER; g.fillStyle = AMBER; g.lineWidth = lw; g.lineCap = "round"; g.lineJoin = "round";
     g.shadowBlur = s * .15; g.shadowColor = AMBER;
@@ -1460,6 +1413,12 @@ document.addEventListener("keydown", e => {
       g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke();
       for (let i = 0; i < 8; i++){ const a = i * Math.PI / 4;
         g.beginPath(); g.moveTo(x + Math.cos(a) * r * 1.45, y + Math.sin(a) * r * 1.45); g.lineTo(x + Math.cos(a) * r * 1.9, y + Math.sin(a) * r * 1.9); g.stroke(); }
+    };
+    const moon = (x, y, r) => {                         // sierp księżyca
+      g.beginPath();
+      g.arc(x, y, r, Math.PI * .3, Math.PI * 1.7);
+      g.arc(x + r * .55, y, r * .81, -Math.PI * .485, Math.PI * .485, true);
+      g.closePath(); g.stroke();
     };
     const cloud = (x, y, w) => {                         // chmura: podstawa + trzy łuki
       const h = w * .5;
@@ -1481,6 +1440,8 @@ document.addEventListener("keydown", e => {
     const top = cy - s * .12;
     switch (k){
       case "sun": sun(cx, cy, s * .2); break;
+      case "moon": moon(cx, cy, s * .3); break;
+      case "moonpartly": moon(cx - s * .16, cy - s * .14, s * .2); cloud(cx + s * .06, cy + s * .08, s * .75); break;
       case "partly": sun(cx - s * .18, cy - s * .16, s * .15); cloud(cx + s * .06, cy + s * .08, s * .75); break;
       case "cloud": cloud(cx, cy, s * .85); break;
       case "fog": for (let i = 0; i < 4; i++){ const y = cy - s * .27 + i * s * .18, o = (i % 2) * s * .08;
@@ -1514,30 +1475,90 @@ document.addEventListener("keydown", e => {
     return total;
   }
 
-  // telefon w pionie: każdy dzień w osobnym wierszu — nazwa i opis po lewej, temperatury po prawej
+  // Układ planszy zegara. Rysujemy go „na próbę”, mierzymy wysokość i w razie potrzeby zmniejszamy,
+  // żeby całość (zegar, data, temperatura, prognoza na 5 dni) zawsze mieściła się na ekranie i była wyśrodkowana.
   function dayName(dd, i){
-    return !dd ? ["JUTRO", "POJUTRZE", "ZA 3 DNI"][i]
+    return !dd ? (i === 0 ? "JUTRO" : "DZIEŃ " + (i + 1))
       : i === 0 ? "JUTRO" : new Date(dd.day + "T12:00").toLocaleDateString("pl-PL", {weekday: "short", day: "numeric", month: "numeric"}).toUpperCase().replace(/\.$/, "");
   }
-  function drawDaysRows(days, y0, tH, hDig){
-    const fH = Math.min(tH * .5, W * .09), fW = fH * .52, rowH = fH * 1.75;
-    const left = W * .07, right = W * .93, lbl = Math.max(14, fH * .48);
-    for (let i = 0; i < 3; i++){
-      const dd = days && days[i], y = y0 + i * rowH;
-      label(dayName(dd, i), left, y + fH * .3, lbl, "left", .8);
-      if (dd){
-        rainChance(dd.pp, left, y + fH * .95, lbl * .85, "left");
-        weatherIcon(dd.code, W * .47, y + fH * .5, fH * 1.5);
+  function minMaxWidth(dd, fW){                         // szerokość wpisu „min/max” przy danej szerokości cyfry
+    const parts = dd ? [`${Math.round(dd.min)}°`, `${Math.round(dd.max)}°`] : ["--°", "--°"];
+    return digits(parts[0], 0, 0, fW, fW / .52, true) + fW * .9 + digits(parts[1], 0, 0, fW, fW / .52, true);
+  }
+  function minMax(dd, x, y, fW, fH, align){             // „-4°/1°” cyframi LED; zwraca szerokość
+    const parts = dd ? [`${Math.round(dd.min)}°`, `${Math.round(dd.max)}°`] : ["--°", "--°"];
+    const w1 = digits(parts[0], 0, 0, fW, fH, true), w2 = digits(parts[1], 0, 0, fW, fH, true), gap = fW * .9;
+    const tot = w1 + gap + w2, sx = align === "center" ? x - tot / 2 : align === "right" ? x - tot : x;
+    digits(parts[0], sx, y, fW, fH);
+    label("/", sx + w1 + gap / 2, y + fH / 2, fH * .7, "center", .6);
+    digits(parts[1], sx + w1 + gap, y, fW, fH);
+    return tot;
+  }
+  function layoutClock(scale, ty){
+    g.fillStyle = "#070503"; g.fillRect(0, 0, W, H);
+    const now = new Date(), p2 = n => String(n).padStart(2, "0");
+    const portrait = H > W * 1.1, ok = fresh();
+    const hDig = Math.min(H * (portrait ? .16 : .22), W * (portrait ? .25 : .17)) * scale, wDig = hDig * .52;
+    // godzina (bez sekund, dwukropek świeci stale)
+    const time = p2(now.getHours()) + ":" + p2(now.getMinutes());
+    const tw = digits(time, 0, 0, wDig, hDig, true);
+    digits(time, (W - tw) / 2, ty, wDig, hDig);
+    // data
+    const dateTxt = now.toLocaleDateString("pl-PL", {weekday: "long", day: "numeric", month: "long", year: "numeric"});
+    label(dateTxt.toUpperCase(), W / 2, ty + hDig * 1.32, Math.max(14, hDig * .2));
+    // temperatura teraz + ikona aktualnej pogody
+    const tStr = ok ? (temp.v < 0 ? "-" : "") + Math.abs(temp.v).toFixed(1).replace(".", ",") + "°C" : "--,-°C";
+    const tH = hDig * .62, tWd = tH * .52, yT = ty + hDig * 1.9;
+    const tTotal = digits(tStr, 0, 0, tWd, tH, true);
+    const ic = ok && typeof temp.code === "number" ? tH * 1.05 : 0, icGap = ic ? tWd * 1.1 : 0;
+    const tx = (W - (tTotal + icGap + ic)) / 2;
+    label("SIERADZ · TERAZ", W / 2, yT - tH * .45, Math.max(13, hDig * .16), "center", .6);
+    digits(tStr, tx, yT, tWd, tH);
+    if (ic) weatherIcon(temp.code, tx + tTotal + icGap + ic / 2, yT + tH * .5, ic, temp.isDay === 0);
+    // prognoza na 5 kolejnych dni
+    const days = ok && temp.days?.length ? temp.days : null, n = 5;
+    let bottom;
+    if (portrait){                                      // telefon w pionie: dzień pod dniem
+      const widest = Math.max(...Array.from({length: n}, (_, i) => minMaxWidth(days && days[i], 1)));
+      const y0 = yT + tH * 1.45, fH = Math.min(tH * .45, W * .08, W * .36 / widest / .52), fW = fH * .52, rowH = Math.max(fH * 1.75, 44);
+      const left = W * .07, right = W * .93, lbl = Math.max(13, fH * .5);
+      for (let i = 0; i < n; i++){
+        const dd = days && days[i], y = y0 + i * rowH;
+        label(dayName(dd, i), left, y + fH * .3, lbl, "left", .8);
+        if (dd){ rainChance(dd.pp, left, y + fH * .95, lbl * .85, "left"); weatherIcon(dd.code, W * .5, y + fH * .5, fH * 1.45); }
+        minMax(dd, right, y, fW, fH, "right");
       }
-      const parts = dd ? [`${Math.round(dd.min)}°`, `${Math.round(dd.max)}°`] : ["--°", "--°"];
-      const w1 = digits(parts[0], 0, 0, fW, fH, true), w2 = digits(parts[1], 0, 0, fW, fH, true), gap = fW * .9;
-      const sx = right - (w1 + gap + w2);
-      digits(parts[0], sx, y, fW, fH);
-      label("/", sx + w1 + gap / 2, y + fH / 2, fH * .7, "center", .6);
-      digits(parts[1], sx + w1 + gap, y, fW, fH);
+      bottom = y0 + n * rowH;
+    } else {                                            // ekran poziomy: 5 kolumn
+      const colW = Math.min(W * .96, Math.max(tTotal * 3.2, W * .7)) / n, x0 = (W - colW * n) / 2;
+      // cyfry tak duże, by najszerszy wpis (np. „-12°/-3°”) zmieścił się w kolumnie z marginesem
+      const widest = Math.max(...Array.from({length: n}, (_, i) => minMaxWidth(days && days[i], 1)));
+      const fH = Math.min(tH * .5, colW * .86 / widest / .52, hDig * .5), fW = fH * .52;
+      const yR = yT + tH * 1.38, lblSize = Math.max(12, Math.min(fH * .4, hDig * .16));
+      const is = Math.min(lblSize * 2.8, colW * .3);
+      for (let i = 0; i < n; i++){
+        const cx = x0 + colW * (i + .5), dd = days && days[i];
+        label(dayName(dd, i), cx, yR + lblSize * .5, lblSize, "center", .75);
+        const dy = yR + lblSize * 1.15;
+        minMax(dd, cx, dy, fW, fH, "center");
+        if (dd){
+          const iy = dy + fH + is * .62;
+          weatherIcon(dd.code, cx - is * .6, iy, is);
+          rainChance(dd.pp, cx + is * .02, iy, lblSize * 1.2, "left");
+        }
+      }
+      bottom = yR + lblSize * 1.15 + fH + is * 1.3;
     }
-    const info = fresh() ? "pomiar " + new Date(temp.at).toLocaleTimeString("pl-PL", {hour: "2-digit", minute: "2-digit"}) + " · Open-Meteo" : "brak danych o pogodzie — ponowię za chwilę";
-    label(info, W / 2, y0 + 3 * rowH + fH * .2, Math.max(12, hDig * .13), "center", .4);
+    const infoSize = Math.max(12, hDig * .1);
+    const info = ok ? "pomiar " + new Date(temp.at).toLocaleTimeString("pl-PL", {hour: "2-digit", minute: "2-digit"}) + " · Open-Meteo" : "brak danych o pogodzie — ponowię za chwilę";
+    label(info, W / 2, bottom + infoSize * .9, infoSize, "center", .4);
+    return bottom + infoSize * 1.5 - ty;                // wysokość całego bloku
+  }
+  function drawClock(){
+    const room = H * .92;
+    let scale = 1, h = layoutClock(scale, 0);
+    for (let k = 0; k < 4 && h > room; k++){ scale *= room / h * .99; h = layoutClock(scale, 0); }
+    layoutClock(scale, Math.max(H * .03, (H - h) / 2));
   }
   const fresh = () => temp && Date.now() - temp.at < 3 * 3600000;
 
