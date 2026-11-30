@@ -1499,7 +1499,7 @@ document.addEventListener("keydown", e => {
     digits(parts[1], sx + w1 + gap, y, fW, fH);
     return tot;
   }
-  function layoutClock(scale, ty, n = 7, fs = 1){   // n — liczba dni prognozy, fs — skala samej prognozy
+  function layoutClock(scale, ty, n = 7, fs = 1, ref = false){   // n — dni prognozy, fs — skala prognozy, ref — tylko pomiar wg dawnego układu
     g.fillStyle = "#070503"; g.fillRect(0, 0, W, H);
     const now = new Date(), p2 = n => String(n).padStart(2, "0");
     const portrait = H > W * 1.1, ok = fresh();
@@ -1520,24 +1520,36 @@ document.addEventListener("keydown", e => {
     // prognoza na 5 kolejnych dni
     const days = ok && temp.days?.length ? temp.days : null;
     let bottom;
-    if (portrait){                                      // telefon w pionie: dzień pod dniem
+    if (ref){
+      // Wysokość dawnej prognozy 5-dniowej — tylko po to, by zegar i temperatura miały zawsze tę samą wielkość co wcześniej
+      const widest = Math.max(...Array.from({length: 5}, (_, i) => minMaxWidth(days && days[i], 1)));
+      if (portrait){
+        const fH = Math.min(tH * .45, W * .08, W * .36 / widest / .52);
+        bottom = yT + tH * 1.45 + 5 * Math.max(fH * 1.75, 44);
+      } else {
+        const colW = Math.min(W * .96, Math.max(tTotal * 3.2, W * .7)) / 5;
+        const fH = Math.min(tH * .5, colW * .86 / widest / .52, hDig * .5), lbl = Math.max(12, Math.min(fH * .4, hDig * .16));
+        bottom = yT + tH * 1.38 + lbl * 1.15 + fH + Math.min(lbl * 2.8, colW * .3) * 1.3;
+      }
+    } else if (portrait){                                      // telefon w pionie: dzień pod dniem
       const widest = Math.max(...Array.from({length: n}, (_, i) => minMaxWidth(days && days[i], 1)));
-      const y0 = yT + tH * 1.45, fH = Math.min(tH * .45, W * .08, W * .36 / widest / .52) * fs, fW = fH * .52, rowH = Math.max(fH * 1.75, 30);
-      const left = W * .07, right = W * .93, lbl = Math.max(13, fH * .5);
+      // fs powiększa prognozę w wolne miejsce; szerokość ekranu jest twardym ograniczeniem
+      const fH = Math.min(tH * .45 * fs, W * .4 / widest / .52), fW = fH * .52, y0 = yT + tH * 1.45, rowH = Math.max(fH * 1.75, 30);
+      const left = W * .05, right = W * .96, lbl = Math.max(12, Math.min(fH * .5, W * .045));   // pasy: nazwa | ikona | temperatury
       for (let i = 0; i < n; i++){
         const dd = days && days[i], y = y0 + i * rowH;
         label(dayName(dd, i), left, y + fH * .3, lbl, "left", .8);
-        if (dd){ rainChance(dd.pp, left, y + fH * .95, lbl * .85, "left"); weatherIcon(dd.code, W * .5, y + fH * .5, fH * 1.45); }
+        if (dd){ rainChance(dd.pp, left, y + fH * .95, lbl * .85, "left"); weatherIcon(dd.code, W * .46, y + fH * .5, Math.min(fH * 1.45, W * .12)); }
         minMax(dd, right, y, fW, fH, "right");
       }
       bottom = y0 + n * rowH;
     } else {                                            // ekran poziomy: 5 kolumn
-      const colW = Math.min(W * .96, Math.max(tTotal * 3.2, W * .7)) / n, x0 = (W - colW * n) / 2;
+      const colW = W * .98 / n, x0 = (W - colW * n) / 2;   // prognoza na prawie całą szerokość ekranu
       // cyfry tak duże, by najszerszy wpis (np. „-12°/-3°”) zmieścił się w kolumnie z marginesem
       const widest = Math.max(...Array.from({length: n}, (_, i) => minMaxWidth(days && days[i], 1)));
-      const fH = Math.min(tH * .5, colW * .86 / widest / .52, hDig * .5) * fs, fW = fH * .52;
-      const yR = yT + tH * 1.38, lblSize = Math.max(12, Math.min(fH * .4, hDig * .16));
-      const is = Math.min(lblSize * 2.8, colW * .3) * Math.max(fs, .75);
+      const fH = Math.min(tH * .5 * fs, colW * .93 / widest / .52), fW = fH * .52;
+      const yR = yT + tH * 1.38, lblSize = Math.max(12, Math.min(fH * .45, colW / 6.5));
+      const is = Math.min(fH * 1.3, colW * .38);
       for (let i = 0; i < n; i++){
         const cx = x0 + colW * (i + .5), dd = days && days[i];
         label(dayName(dd, i), cx, yR + lblSize * .5, lblSize, "center", .75);
@@ -1559,11 +1571,16 @@ document.addEventListener("keydown", e => {
   function drawClock(){
     const room = H * .92;
     // 1) wielkość zegara i bieżącej temperatury — liczona jak dla prognozy 5-dniowej (bez zmian względem wcześniej)
-    let scale = 1, h = layoutClock(scale, 0, 5);
-    if (h < room * .9){ scale = Math.min(1.3, room * .9 / h); h = layoutClock(scale, 0, 5); }   // wolne miejsce — powiększamy
-    for (let k = 0; k < 4 && h > room; k++){ scale *= room / h * .99; h = layoutClock(scale, 0, 5); }
+    let scale = 1, h = layoutClock(scale, 0, 5, 1, true);
+    if (h < room * .9){ scale = Math.min(1.3, room * .9 / h); h = layoutClock(scale, 0, 5, 1, true); }   // wolne miejsce — powiększamy
+    for (let k = 0; k < 4 && h > room; k++){ scale *= room / h * .99; h = layoutClock(scale, 0, 5, 1, true); }
     // 2) prognoza na 7 dni — jeśli się nie mieści, zmniejszamy tylko ją, zegar zostaje tej samej wielkości
     let fs = 1; h = layoutClock(scale, 0, 7, fs);
+    for (let k = 0; k < 14 && h < room; k++){            // wolne miejsce na dole — powiększamy samą prognozę
+      const h2 = layoutClock(scale, 0, 7, fs * 1.08);
+      if (h2 > room || h2 <= h + .5) break;               // nie mieści się albo już nie rośnie (limit szerokości)
+      fs *= 1.08; h = h2;
+    }
     for (let k = 0; k < 8 && h > room; k++){ fs *= .92; h = layoutClock(scale, 0, 7, fs); }
     layoutClock(scale, Math.max(H * .03, (H - h) / 2), 7, fs);
   }
