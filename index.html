@@ -1317,8 +1317,9 @@ document.addEventListener("keydown", e => {
   async function fetchTemp(){
     clearTimeout(tempT);
     try {
-      const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude=51.5956&longitude=18.7302&current=temperature_2m,weather_code,is_day" +
-        "&daily=temperature_2m_min,temperature_2m_max,weather_code,precipitation_probability_max&forecast_days=8&timezone=Europe%2FWarsaw");
+      const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude=51.5956&longitude=18.7302&current=temperature_2m,weather_code,is_day,pressure_msl" +
+        "&hourly=pressure_msl&past_hours=3&forecast_hours=1" +
+        "&daily=temperature_2m_min,temperature_2m_max,weather_code,precipitation_probability_max,sunrise,sunset&forecast_days=8&timezone=Europe%2FWarsaw");
       const j = await r.json();
       const v = j?.current?.temperature_2m;
       if (typeof v !== "number") throw 0;
@@ -1328,7 +1329,13 @@ document.addEventListener("keydown", e => {
         : null;
       const days = [1, 2, 3, 4, 5, 6, 7].filter(i => typeof d.temperature_2m_max?.[i] === "number").map(i => (
         {min: d.temperature_2m_min[i], max: d.temperature_2m_max[i], code: d.weather_code?.[i], pp: d.precipitation_probability_max?.[i], day: d.time?.[i]}));
-      temp = {v, code: j.current.weather_code, isDay: j.current.is_day, at: Date.now(), tmr, days}; store.set("sieradzTemp", temp);
+      // ciśnienie: teraz i zmiana względem 3 godzin wcześniej (tendencja jak w komunikatach meteo)
+      const ph = (j.hourly?.pressure_msl || []).filter(x => typeof x === "number");
+      const pNow = j.current.pressure_msl;
+      const press = typeof pNow === "number" ? {v: pNow, d: ph.length > 1 ? pNow - ph[0] : null} : null;
+      const hm = t => typeof t === "string" ? t.slice(11, 16) : null;
+      const sun = d.sunrise ? {rise: hm(d.sunrise[0]), set: hm(d.sunset?.[0])} : null;
+      temp = {v, code: j.current.weather_code, isDay: j.current.is_day, at: Date.now(), tmr, days, press, sun}; store.set("sieradzTemp", temp);
     } catch {}
     tempT = setTimeout(fetchTemp, (temp && Date.now() - temp.at < 15 * 60000) ? 10 * 60000 : 60000);
     if (open && style === 3) drawClock();
@@ -1499,6 +1506,56 @@ document.addEventListener("keydown", e => {
     digits(parts[1], sx + w1 + gap, y, fW, fH);
     return tot;
   }
+  // ikony: słońce nad horyzontem ze strzałką (wschód ↑ / zachód ↓)
+  function sunHorizon(x, y, s, up){
+    g.save(); g.strokeStyle = AMBER; g.lineWidth = Math.max(1.5, s * .08); g.lineCap = "round"; g.lineJoin = "round";
+    g.shadowBlur = s * .2; g.shadowColor = AMBER;
+    const r = s * .26, hy = y + s * .2;
+    g.beginPath(); g.arc(x, hy, r, Math.PI, 0); g.stroke();                       // połowa słońca
+    for (const a of [-.85, -.5, -.15]) for (const sg of [1, -1]){ const t = Math.PI * (sg > 0 ? a : -1 - a);
+      g.beginPath(); g.moveTo(x + Math.cos(t) * r * 1.4, hy + Math.sin(t) * r * 1.4); g.lineTo(x + Math.cos(t) * r * 1.8, hy + Math.sin(t) * r * 1.8); g.stroke(); }
+    g.beginPath(); g.moveTo(x - s * .5, hy); g.lineTo(x + s * .5, hy); g.stroke();  // horyzont
+    const ay = up ? y - s * .45 : y - s * .15, dir = up ? -1 : 1;                   // strzałka
+    g.beginPath(); g.moveTo(x, ay - dir * s * .12); g.lineTo(x, ay + dir * s * .12); g.stroke();
+    g.beginPath(); g.moveTo(x - s * .1, ay + dir * s * .02); g.lineTo(x, ay + dir * s * .14); g.lineTo(x + s * .1, ay + dir * s * .02); g.stroke();
+    g.restore();
+  }
+  // strzałka tendencji ciśnienia: ↑ rośnie, ↓ spada, → bez zmian
+  function trendArrow(x, y, s, d){
+    g.save(); g.strokeStyle = AMBER; g.lineWidth = Math.max(1.5, s * .1); g.lineCap = "round"; g.lineJoin = "round";
+    g.shadowBlur = s * .25; g.shadowColor = AMBER;
+    const a = d > 0 ? -Math.PI / 2 : d < 0 ? Math.PI / 2 : 0, L = s * .32;
+    const ex = x + Math.cos(a) * L, ey = y + Math.sin(a) * L;
+    g.beginPath(); g.moveTo(x - Math.cos(a) * L, y - Math.sin(a) * L); g.lineTo(ex, ey); g.stroke();
+    g.beginPath(); g.moveTo(ex + Math.cos(a + 2.5) * s * .2, ey + Math.sin(a + 2.5) * s * .2); g.lineTo(ex, ey); g.lineTo(ex + Math.cos(a - 2.5) * s * .2, ey + Math.sin(a - 2.5) * s * .2); g.stroke();
+    g.restore();
+  }
+  // wiersz pod temperaturą: [wschód] 07:21   [zachód] 15:39   1013 hPa [↑] ROŚNIE
+  function sunRow(y, size, fitted){
+    const items = [];
+    g.font = `${size}px VT323, ui-monospace, monospace`;
+    const w = t => g.measureText(t).width, ic = size * 1.5, gap = size * .35, sep = size * 1.6;
+    if (temp.sun?.rise) items.push({icon: "rise", text: temp.sun.rise});
+    if (temp.sun?.set) items.push({icon: "set", text: temp.sun.set});
+    if (temp.press){
+      const d = temp.press.d, t = d === null ? 0 : d >= 1 ? 1 : d <= -1 ? -1 : 0;   // próg 1 hPa / 3 h
+      items.push({text: Math.round(temp.press.v) + " hPa"});
+      if (d !== null) items.push({icon: "trend", t, text: t > 0 ? "ROŚNIE" : t < 0 ? "SPADA" : "STAŁE", tight: true});
+    }
+    const widthOf = it => (it.icon ? ic + gap : 0) + w(it.text);
+    const total = items.reduce((a, it, i) => a + widthOf(it) + (i ? (it.tight ? gap * 1.5 : sep) : 0), 0);
+    if (!fitted && total > W * .94) return sunRow(y, size * W * .94 / total, true);   // za szeroki — zmniejszamy
+    let x = (W - total) / 2;
+    items.forEach((it, i) => {
+      if (i) x += it.tight ? gap * 1.5 : sep;
+      if (it.icon === "rise" || it.icon === "set") sunHorizon(x + ic / 2, y, ic, it.icon === "rise");
+      if (it.icon === "trend") trendArrow(x + ic / 2, y, ic, it.t);
+      if (it.icon) x += ic + gap;
+      label(it.text, x, y, size, "left", .85);
+      x += w(it.text);
+    });
+  }
+
   let lastFH = 0, forecastDays = 7;
   function layoutClock(scale, ty, n = 7, fs = 1, ref = false){   // n — dni prognozy, fs — skala prognozy, ref — tylko pomiar wg dawnego układu
     g.fillStyle = "#070503"; g.fillRect(0, 0, W, H);
@@ -1518,7 +1575,15 @@ document.addEventListener("keydown", e => {
     const tx = (W - (tTotal + icGap + ic)) / 2;
     digits(tStr, tx, yT, tWd, tH);
     if (ic) weatherIcon(temp.code, tx + tTotal + icGap + ic / 2, yT + tH * .5, ic, temp.isDay === 0);
-    // prognoza na 5 kolejnych dni
+    // wiersz: wschód i zachód słońca, ciśnienie i jego tendencja
+    let yF = yT;                                        // od tego miejsca liczymy prognozę (przesunięta, gdy jest wiersz)
+    if (!ref && ok && (temp.sun?.rise || temp.press)){
+      const rs = Math.max(13, Math.min(tH * .22, W * (portrait ? .045 : .024)));   // wielkość tekstu wiersza
+      const ry = yT + tH + tH * .3 + rs * .5;
+      sunRow(ry, rs);
+      yF = yT + rs * 1.4 + tH * .1;
+    }
+    // prognoza na kolejne dni
     const days = ok && temp.days?.length ? temp.days : null;
     let bottom;
     if (ref){
@@ -1535,7 +1600,7 @@ document.addEventListener("keydown", e => {
     } else if (portrait){                                      // telefon w pionie: dzień pod dniem
       const widest = Math.max(...Array.from({length: n}, (_, i) => minMaxWidth(days && days[i], 1)));
       // fs powiększa prognozę w wolne miejsce; szerokość ekranu jest twardym ograniczeniem
-      const fH = Math.min(tH * .45 * fs, W * .4 / widest / .52), fW = fH * .52, y0 = yT + tH * 1.45, rowH = Math.max(fH * 1.75, 30);
+      const fH = Math.min(tH * .45 * fs, W * .4 / widest / .52), fW = fH * .52, y0 = yF + tH * 1.45, rowH = Math.max(fH * 1.75, 30);
       lastFH = fH;
       const left = W * .05, right = W * .96, lbl = Math.max(12, Math.min(fH * .5, W * .045));   // pasy: nazwa | ikona | temperatury
       for (let i = 0; i < n; i++){
@@ -1551,7 +1616,7 @@ document.addEventListener("keydown", e => {
       const widest = Math.max(...Array.from({length: n}, (_, i) => minMaxWidth(days && days[i], 1)));
       const fH = Math.min(tH * .5 * fs, colW * .93 / widest / .52), fW = fH * .52;
       lastFH = fH;
-      const yR = yT + tH * 1.38, lblSize = Math.max(12, Math.min(fH * .45, colW / 6.5));
+      const yR = yF + tH * 1.38, lblSize = Math.max(12, Math.min(fH * .45, colW / 6.5));
       const is = Math.min(fH * 1.3, colW * .38);
       for (let i = 0; i < n; i++){
         const cx = x0 + colW * (i + .5), dd = days && days[i];
@@ -1580,7 +1645,7 @@ document.addEventListener("keydown", e => {
     // 2) prognoza: tyle dni (7…3), ile zmieści się z czytelnymi cyframi; zegar zostaje tej samej wielkości
     const portrait = H > W * 1.1, minCss = portrait ? 28 : 44;   // minimalna wysokość cyfr prognozy w pikselach ekranu
     const cssPerPx = innerWidth / W;
-    let best = null;
+    let best = null, biggest = null;
     for (let n = 7; n >= 3; n--){
       let fs = 1; h = layoutClock(scale, 0, n, fs);
       for (let k = 0; k < 14 && h < room; k++){            // wolne miejsce na dole — powiększamy samą prognozę
@@ -1589,9 +1654,12 @@ document.addEventListener("keydown", e => {
         fs *= 1.08; h = h2;
       }
       for (let k = 0; k < 8 && h > room; k++){ fs *= .92; h = layoutClock(scale, 0, n, fs); }
-      best = {n, fs, h};
+      best = {n, fs, h, fh: lastFH};
+      if (!biggest || lastFH > biggest.fh + .5) biggest = best;   // zapamiętujemy wariant z największymi cyframi
       if (lastFH * cssPerPx >= minCss) break;              // czytelne — zostajemy przy tej liczbie dni
     }
+    // żaden wariant nie osiąga progu (brak miejsca w pionie) — bierzemy ten z największymi cyframi, przy remisie więcej dni
+    if (best.fh * cssPerPx < minCss) best = biggest;
     forecastDays = best.n;
     layoutClock(scale, Math.max(H * .03, (H - best.h) / 2), best.n, best.fs);
   }
