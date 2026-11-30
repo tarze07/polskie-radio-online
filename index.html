@@ -1581,42 +1581,51 @@ document.addEventListener("keydown", e => {
     g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke();
     g.restore();
   }
-  const moonGeom = () => { const c = cornerGeom(); return {r: Math.max(c.ic * .32, 18), m: c.m, size: Math.max(c.size * .45, 15)}; };   // minimum czytelne na telefonie
-  const moonH = () => { const mg = moonGeom(); return mg.r * 2 + H * .03; };   // miejsce zarezerwowane na dole
-  function drawMoonCorner(){
-    const mg = moonGeom(), mp = moonPhase();
-    const x = mg.m + mg.r, y = H - H * .02 - mg.r;
-    drawMoonDisc(x, y, mg.r, mp.p);
-    label(mp.name, x + mg.r * 1.35, y - mg.size * .45, mg.size, "left", .85);
-    label(Math.round(mp.illum * 100) + "% OŚWIETLENIA", x + mg.r * 1.35, y + mg.size * .55, mg.size * .8, "left", .55);
+  // faza księżyca przy prawej krawędzi: tarcza, pod nią nazwa (2 wiersze) i procent oświetlenia
+  function moonGeom(){
+    const c = cornerGeom(), mp = moonPhase();
+    const r = c.ic * .42, size = Math.max(c.size * .5, 14);
+    const words = mp.name.split(" "), lines = [words[0], words.slice(1).join(" "), Math.round(mp.illum * 100) + "%"].filter(Boolean);
+    g.font = `${size}px VT323, ui-monospace, monospace`;
+    const bw = Math.max(r * 2, ...lines.map(t => g.measureText(t).width));
+    const cy = H * .02 + r + c.ic * .1, ly = cy + r + size * .85;
+    return {c, mp, r, size, lines, bw, cy, ly, bottom: ly + (lines.length - 1) * size * 1.05 + size * .55};
   }
-
-  // wschód słońca w lewym górnym rogu, zachód w prawym
-  let cornerScale = 1;                                 // zmniejszenie rogów, gdy nie mieszczą się obok zegara
-  const cornerSize = () => Math.max(16, Math.min(H * .065, W * .05) * cornerScale);   // powiększone godziny wschodu/zachodu
-  // Miejsce u góry rezerwujemy tylko wtedy, gdy zegar sięgałby pod rogi (np. telefon w pionie, ekran 4:3)
+  function drawMoonCorner(){
+    const mg = moonGeom(), x = W - mg.c.m - mg.bw / 2;
+    drawMoonDisc(x, mg.cy, mg.r, mg.mp.p);
+    mg.lines.forEach((t, i) => label(t, x, mg.ly + i * mg.size * 1.05, mg.size, "center", i === mg.lines.length - 1 ? .55 : .85));
+  }
+  // lewa kolumna: wschód, pod nim zachód
+  const hasSun = () => fresh() && !!temp.sun?.rise;
+  function sunColBottom(){ const c = cornerGeom(); return temp.sun?.set ? c.bottom + c.step : c.bottom; }
+  // wschód i zachód słońca wzdłuż lewej krawędzi, faza księżyca przy prawej
+  let cornerScale = 1;                                 // zmniejszenie boków, gdy nie mieszczą się obok zegara
+  const cornerSize = () => Math.max(16, Math.min(H * .065, W * .05) * cornerScale);
+  // Miejsce u góry rezerwujemy tylko wtedy, gdy zegar sięgałby pod boki (np. telefon w pionie)
   let reserveTop = false;
-  const cornerH = () => fresh() && temp.sun?.rise && reserveTop ? cornerGeom().bottom + H * .015 : 0;
+  const cornerH = () => reserveTop ? Math.max(hasSun() ? sunColBottom() : 0, moonGeom().bottom) + H * .015 : 0;
   // róg: ikona na górze, godzina pod nią — oba wyśrodkowane względem siebie
   function cornerGeom(){
     const base = cornerSize(), ic = base * 1.9, size = base * 1.3, m = Math.max(12, W * .025);   // godzina o 30% większa
     g.font = `${size}px VT323, ui-monospace, monospace`;
     const bw = Math.max(ic, g.measureText("00:00").width);          // szerokość bloku (ikona albo godzina)
     const iy = H * .02 + ic * .62, ty = iy + ic * .25 + size * .7;   // środek ikony i środek godziny
-    return {size, ic, m, bw, iy, ty, bottom: ty + size * .55};
+    const bottom = ty + size * .55;
+    return {size, ic, m, bw, iy, ty, bottom, step: bottom - H * .02 + size * .5};   // step — odstęp między wschodem a zachodem
   }
-  function cornerWidth(){                              // szerokość lewego rogu z odstępem od zegara
+  function cornerWidth(){                              // szerszy z boków (kolumna słońca / księżyc) z odstępem od zegara
     const c = cornerGeom();
-    return c.m + c.bw + c.size * .8;
+    return Math.max(hasSun() ? c.m + c.bw : 0, c.m + moonGeom().bw) + c.size * .8;
   }
   function drawSunCorners(){
     if (!fresh() || !temp.sun?.rise) return;
-    const c = cornerGeom(), xl = c.m + c.bw / 2, xr = W - c.m - c.bw / 2;
+    const c = cornerGeom(), xl = c.m + c.bw / 2;
     sunHorizon(xl, c.iy, c.ic, true);
     label(temp.sun.rise, xl, c.ty, c.size, "center", .85);
-    if (temp.sun.set){
-      sunHorizon(xr, c.iy, c.ic, false);
-      label(temp.sun.set, xr, c.ty, c.size, "center", .85);
+    if (temp.sun.set){                                   // zachód pod wschodem, wzdłuż lewej krawędzi
+      sunHorizon(xl, c.iy + c.step, c.ic, false);
+      label(temp.sun.set, xl, c.ty + c.step, c.size, "center", .85);
     }
   }
   // wiersz pod temperaturą: 1013 hPa [↑] ROŚNIE
@@ -1751,7 +1760,7 @@ document.addEventListener("keydown", e => {
   function drawClock(){
     reserveTop = false; cornerScale = 1;
     drawClockPass();
-    if (fresh() && temp.sun?.rise && clockX < cornerWidth()){
+    if (clockX < cornerWidth()){
       // rogi sięgają pod zegar: najpierw próbujemy je zmniejszyć (najwyżej do 65%), żeby zmieściły się obok zegara
       for (let k = 0; k < 6 && clockX < cornerWidth() && cornerScale > .65; k++) cornerScale *= .93;
       if (clockX >= cornerWidth()) drawClockPass();
@@ -1768,7 +1777,7 @@ document.addEventListener("keydown", e => {
     const portrait = H > W * 1.1, minCss = portrait ? 28 : 44;   // minimalna wysokość cyfr prognozy w pikselach ekranu
     const cssPerPx = innerWidth / W;
     let best = null, biggest = null;
-    const roomF = room - moonH();                        // prognoza mieści się nad fazą księżyca w lewym dolnym rogu
+    const roomF = room;
     for (let n = 7; n >= 3; n--){
       let fs = 1; h = layoutClock(scale, 0, n, fs);
       for (let k = 0; k < 14 && h < roomF; k++){            // wolne miejsce na dole — powiększamy samą prognozę
@@ -1785,7 +1794,7 @@ document.addEventListener("keydown", e => {
     if (best.fh * cssPerPx < minCss) best = biggest;
     forecastDays = best.n;
     const top = cornerH();                               // pod wschodem i zachodem słońca w rogach
-    const bot = moonH();
+    const bot = 0;
     layoutClock(scale, Math.max(H * .045, top, top + (H - top - bot - best.h) / 2), best.n, best.fs);   // margines na poświatę cyfr u góry
     drawSunCorners();
     drawMoonCorner();
