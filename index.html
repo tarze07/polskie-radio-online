@@ -1559,21 +1559,27 @@ document.addEventListener("keydown", e => {
   const cornerSize = () => Math.max(16, Math.min(H * .065, W * .05) * cornerScale);   // powiększone godziny wschodu/zachodu
   // Miejsce u góry rezerwujemy tylko wtedy, gdy zegar sięgałby pod rogi (np. telefon w pionie, ekran 4:3)
   let reserveTop = false;
-  const cornerH = () => fresh() && temp.sun?.rise && reserveTop ? cornerSize() * 2.3 + H * .02 : 0;
-  function cornerWidth(){                              // szerokość lewego rogu (ikona + godzina) z marginesem
-    const size = cornerSize();
+  const cornerH = () => fresh() && temp.sun?.rise && reserveTop ? cornerGeom().bottom + H * .015 : 0;
+  // róg: ikona na górze, godzina pod nią — oba wyśrodkowane względem siebie
+  function cornerGeom(){
+    const size = cornerSize(), ic = size * 1.9, m = Math.max(12, W * .025);
     g.font = `${size}px VT323, ui-monospace, monospace`;
-    return Math.max(12, W * .025) + size * 1.9 + size * .35 + g.measureText("00:00").width + size * .8;
+    const bw = Math.max(ic, g.measureText("00:00").width);          // szerokość bloku (ikona albo godzina)
+    const iy = H * .02 + ic * .62, ty = iy + ic * .25 + size * .75;  // środek ikony i środek godziny
+    return {size, ic, m, bw, iy, ty, bottom: ty + size * .6};
+  }
+  function cornerWidth(){                              // szerokość lewego rogu z odstępem od zegara
+    const c = cornerGeom();
+    return c.m + c.bw + c.size * .8;
   }
   function drawSunCorners(){
     if (!fresh() || !temp.sun?.rise) return;
-    const size = cornerSize(), ic = size * 1.9, m = Math.max(12, W * .025), y = H * .02 + size * 1.1;
-    g.font = `${size}px VT323, ui-monospace, monospace`;
-    sunHorizon(m + ic / 2, y, ic, true);
-    label(temp.sun.rise, m + ic + size * .35, y, size, "left", .85);
+    const c = cornerGeom(), xl = c.m + c.bw / 2, xr = W - c.m - c.bw / 2;
+    sunHorizon(xl, c.iy, c.ic, true);
+    label(temp.sun.rise, xl, c.ty, c.size, "center", .85);
     if (temp.sun.set){
-      sunHorizon(W - m - ic / 2, y, ic, false);
-      label(temp.sun.set, W - m - ic - size * .35, y, size, "right", .85);
+      sunHorizon(xr, c.iy, c.ic, false);
+      label(temp.sun.set, xr, c.ty, c.size, "center", .85);
     }
   }
   // wiersz pod temperaturą: 1013 hPa [↑] ROŚNIE
