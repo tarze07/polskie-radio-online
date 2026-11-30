@@ -1582,19 +1582,18 @@ document.addEventListener("keydown", e => {
     g.restore();
   }
   // faza księżyca przy prawej krawędzi: tarcza, pod nią nazwa (2 wiersze) i procent oświetlenia
+  // faza księżyca przy prawej krawędzi: tarcza i procent oświetlenia, w jednej linii z zachodem słońca
   function moonGeom(){
-    const c = cornerGeom(), mp = moonPhase();
-    const r = c.ic * .42, size = Math.max(c.size * .5, 14);
-    const words = mp.name.split(" "), lines = [words[0], words.slice(1).join(" "), Math.round(mp.illum * 100) + "%"].filter(Boolean);
-    g.font = `${size}px VT323, ui-monospace, monospace`;
-    const bw = Math.max(r * 2, ...lines.map(t => g.measureText(t).width));
-    const cy = H * .02 + r + c.ic * .1, ly = cy + r + size * .85;
-    return {c, mp, r, size, lines, bw, cy, ly, bottom: ly + (lines.length - 1) * size * 1.05 + size * .55};
+    const c = cornerGeom(), mp = moonPhase(), r = c.ic * .32, txt = Math.round(mp.illum * 100) + "%";
+    g.font = `${c.size}px VT323, ui-monospace, monospace`;
+    const bw = Math.max(r * 2, g.measureText("100%").width);
+    const cy = c.iy + c.step - c.ic * .05, ty = c.ty + c.step;   // ten sam poziom co ikona i godzina zachodu
+    return {c, mp, r, txt, bw, cy, ty, bottom: ty + c.size * .55};
   }
-  function drawMoonCorner(){
+  function drawMoonCorner(dy = 0){
     const mg = moonGeom(), x = W - mg.c.m - mg.bw / 2;
-    drawMoonDisc(x, mg.cy, mg.r, mg.mp.p);
-    mg.lines.forEach((t, i) => label(t, x, mg.ly + i * mg.size * 1.05, mg.size, "center", i === mg.lines.length - 1 ? .55 : .85));
+    drawMoonDisc(x, mg.cy + dy, mg.r, mg.mp.p);
+    label(mg.txt, x, mg.ty + dy, mg.c.size, "center", .85);
   }
   // lewa kolumna: wschód, pod nim zachód
   const hasSun = () => fresh() && !!temp.sun?.rise;
@@ -1618,14 +1617,14 @@ document.addEventListener("keydown", e => {
     const c = cornerGeom();
     return Math.max(hasSun() ? c.m + c.bw : 0, c.m + moonGeom().bw) + c.size * .8;
   }
-  function drawSunCorners(){
+  function drawSunCorners(dy = 0){
     if (!fresh() || !temp.sun?.rise) return;
     const c = cornerGeom(), xl = c.m + c.bw / 2;
-    sunHorizon(xl, c.iy, c.ic, true);
-    label(temp.sun.rise, xl, c.ty, c.size, "center", .85);
+    sunHorizon(xl, c.iy + dy, c.ic, true);
+    label(temp.sun.rise, xl, c.ty + dy, c.size, "center", .85);
     if (temp.sun.set){                                   // zachód pod wschodem, wzdłuż lewej krawędzi
-      sunHorizon(xl, c.iy + c.step, c.ic, false);
-      label(temp.sun.set, xl, c.ty + c.step, c.size, "center", .85);
+      sunHorizon(xl, c.iy + c.step + dy, c.ic, false);
+      label(temp.sun.set, xl, c.ty + c.step + dy, c.size, "center", .85);
     }
   }
   // wiersz pod temperaturą: 1013 hPa [↑] ROŚNIE
@@ -1659,6 +1658,7 @@ document.addEventListener("keydown", e => {
     if (measure) return total;
     if (!fitted && total > W * .94) return sunRow(y, size * W * .94 / total, true, which);   // za szeroki — zmniejszamy
     let x = arguments[5] ?? (W - total) / 2;
+    rowLeft = Math.min(rowLeft, x);
     items.forEach((it, i) => {
       if (i) x += it.tight ? gap * 1.5 : sep;
       if (it.icon === "rise" || it.icon === "set") sunHorizon(x + ic / 2, y, ic, it.icon === "rise");
@@ -1672,7 +1672,9 @@ document.addEventListener("keydown", e => {
   }
 
   let lastFH = 0, forecastDays = 7, clockX = 0;
-  function layoutClock(scale, ty, n = 7, fs = 1, ref = false){   // n — dni prognozy, fs — skala prognozy, ref — tylko pomiar wg dawnego układu
+  let rowTop = Infinity, rowLeft = Infinity, fcTop = Infinity;   // położenie wierszy pod temperaturą i prognozy (do obniżenia boków)
+  function layoutClock(scale, ty, n = 7, fs = 1, ref = false){
+    rowTop = rowLeft = fcTop = Infinity;   // n — dni prognozy, fs — skala prognozy, ref — tylko pomiar wg dawnego układu
     g.fillStyle = "#070503"; g.fillRect(0, 0, W, H);
     const now = new Date(), p2 = n => String(n).padStart(2, "0");
     const portrait = H > W * 1.1, ok = fresh();
@@ -1696,6 +1698,7 @@ document.addEventListener("keydown", e => {
     if (!ref && ok && (temp.press || hasAir())){
       const rs = Math.max(13, Math.min(tH * .22, W * (portrait ? .045 : .024)));   // wielkość tekstu wierszy
       let ry = yT + tH + tH * .3 + rs * .5;
+      rowTop = ry - rs * .8;
       if (temp.press && hasAir() && sunRow(0, rs, true, "all", true) <= W * .94){
         sunRow(ry, rs, true, "all"); ry += rs * 1.7;                     // mieści się — wszystko w jednym wierszu
       } else {
@@ -1738,6 +1741,7 @@ document.addEventListener("keydown", e => {
       const fH = Math.min(tH * .5 * fs, colW * .93 / widest / .52), fW = fH * .52;
       lastFH = fH;
       const yR = yF + tH * 1.38, lblSize = Math.max(12, Math.min(fH * .45, colW / 6.5));
+      fcTop = yR;
       const is = Math.min(fH * 1.3, colW * .38);
       for (let i = 0; i < n; i++){
         const cx = x0 + colW * (i + .5), dd = days && days[i];
@@ -1796,8 +1800,19 @@ document.addEventListener("keydown", e => {
     const top = cornerH();                               // pod wschodem i zachodem słońca w rogach
     const bot = 0;
     layoutClock(scale, Math.max(H * .045, top, top + (H - top - bot - best.h) / 2), best.n, best.fs);   // margines na poświatę cyfr u góry
-    drawSunCorners();
-    drawMoonCorner();
+    // boki obniżamy maksymalnie w dół: tuż nad prognozę, a jeśli wiersz z ciśnieniem sięga pod boki — nad niego
+    let dy = 0;
+    if (!reserveTop && fcTop < Infinity){
+      const c = cornerGeom(), gap = c.size * .5;
+      const leftR = c.m + c.bw, rightL = W - c.m - moonGeom().bw;
+      const colBottom = Math.max(hasSun() ? sunColBottom() : 0, moonGeom().bottom);
+      let limit = fcTop - gap;
+      const hg = c.size * .6;                             // poziomy odstęp wystarczający, by boki nie dotykały wiersza
+      if (rowTop < Infinity && (rowLeft < leftR + hg || W - rowLeft > rightL - hg)) limit = Math.min(limit, rowTop - gap);
+      dy = Math.max(0, limit - colBottom);
+    }
+    drawSunCorners(dy);
+    drawMoonCorner(dy);
   }
   const fresh = () => temp && Date.now() - temp.at < 3 * 3600000;
 
