@@ -1555,18 +1555,19 @@ document.addEventListener("keydown", e => {
   const compass = d => ["PN", "PN-WSCH", "WSCH", "PD-WSCH", "PD", "PD-ZACH", "ZACH", "PN-ZACH"][Math.round(((d % 360) + 360) % 360 / 45) % 8];
 
   // wschód słońca w lewym górnym rogu, zachód w prawym
-  const cornerSize = () => Math.max(15, Math.min(H * .04, W * .032));
+  let cornerScale = 1;                                 // zmniejszenie rogów, gdy nie mieszczą się obok zegara
+  const cornerSize = () => Math.max(16, Math.min(H * .065, W * .05) * cornerScale);   // powiększone godziny wschodu/zachodu
   // Miejsce u góry rezerwujemy tylko wtedy, gdy zegar sięgałby pod rogi (np. telefon w pionie, ekran 4:3)
   let reserveTop = false;
-  const cornerH = () => fresh() && temp.sun?.rise && reserveTop ? cornerSize() * 2.4 + H * .02 : 0;
+  const cornerH = () => fresh() && temp.sun?.rise && reserveTop ? cornerSize() * 2.3 + H * .02 : 0;
   function cornerWidth(){                              // szerokość lewego rogu (ikona + godzina) z marginesem
     const size = cornerSize();
     g.font = `${size}px VT323, ui-monospace, monospace`;
-    return Math.max(12, W * .025) + size * 1.6 + size * .35 + g.measureText("00:00").width + size * .8;
+    return Math.max(12, W * .025) + size * 1.9 + size * .35 + g.measureText("00:00").width + size * .8;
   }
   function drawSunCorners(){
     if (!fresh() || !temp.sun?.rise) return;
-    const size = cornerSize(), ic = size * 1.6, m = Math.max(12, W * .025), y = H * .02 + size * 1.2;
+    const size = cornerSize(), ic = size * 1.9, m = Math.max(12, W * .025), y = H * .02 + size * 1.1;
     g.font = `${size}px VT323, ui-monospace, monospace`;
     sunHorizon(m + ic / 2, y, ic, true);
     label(temp.sun.rise, m + ic + size * .35, y, size, "left", .85);
@@ -1577,11 +1578,20 @@ document.addEventListener("keydown", e => {
   }
   // wiersz pod temperaturą: 1013 hPa [↑] ROŚNIE
   const hasAir = () => temp.air && (temp.air.hum !== null || temp.air.wind !== null);
-  // which = "press" — ciśnienie z tendencją; "air" — wilgotność i wiatr
-  function sunRow(y, size, fitted, which = "press"){
+  // which = "press" — ciśnienie z tendencją; "air" — wilgotność i wiatr; "all" — wszystko w jednym wierszu
+  // measure = true — tylko zwraca szerokość wiersza (bez rysowania)
+  function sunRow(y, size, fitted, which = "press", measure = false){
     const items = [];
     g.font = `${size}px VT323, ui-monospace, monospace`;
     const w = t => g.measureText(t).width, ic = size * 1.5, gap = size * .35, sep = size * 1.6;
+    if (which === "all"){
+      const a = sunRow(0, size, true, "press", true), b = sunRow(0, size, true, "air", true);
+      if (measure) return a + sep * 1.4 + b;
+      const total = a + sep * 1.4 + b, x0 = (W - total) / 2;
+      sunRow(y, size, true, "press", false, x0);
+      sunRow(y, size, true, "air", false, x0 + a + sep * 1.4);
+      return total;
+    }
     if (which === "air"){
       if (temp.air.hum !== null) items.push({icon: "hum", text: Math.round(temp.air.hum) + "%"});
       if (temp.air.wind !== null) items.push({icon: "wind", text: Math.round(temp.air.wind) + " km/h"});
@@ -1594,8 +1604,9 @@ document.addEventListener("keydown", e => {
     }
     const widthOf = it => (it.icon ? ic + gap : 0) + w(it.text);
     const total = items.reduce((a, it, i) => a + widthOf(it) + (i ? (it.tight ? gap * 1.5 : sep) : 0), 0);
+    if (measure) return total;
     if (!fitted && total > W * .94) return sunRow(y, size * W * .94 / total, true, which);   // za szeroki — zmniejszamy
-    let x = (W - total) / 2;
+    let x = arguments[5] ?? (W - total) / 2;
     items.forEach((it, i) => {
       if (i) x += it.tight ? gap * 1.5 : sep;
       if (it.icon === "rise" || it.icon === "set") sunHorizon(x + ic / 2, y, ic, it.icon === "rise");
@@ -1633,8 +1644,12 @@ document.addEventListener("keydown", e => {
     if (!ref && ok && (temp.press || hasAir())){
       const rs = Math.max(13, Math.min(tH * .22, W * (portrait ? .045 : .024)));   // wielkość tekstu wierszy
       let ry = yT + tH + tH * .3 + rs * .5;
-      if (temp.press){ sunRow(ry, rs); ry += rs * 1.7; }                 // ciśnienie i tendencja
-      if (hasAir()){ sunRow(ry, rs, false, "air"); ry += rs * 1.7; }    // pod nim: wilgotność i wiatr
+      if (temp.press && hasAir() && sunRow(0, rs, true, "all", true) <= W * .94){
+        sunRow(ry, rs, true, "all"); ry += rs * 1.7;                     // mieści się — wszystko w jednym wierszu
+      } else {
+        if (temp.press){ sunRow(ry, rs); ry += rs * 1.7; }               // ciśnienie i tendencja
+        if (hasAir()){ sunRow(ry, rs, false, "air"); ry += rs * 1.7; }  // pod nim: wilgotność i wiatr
+      }
       yF = ry - rs * 1.7 - (tH + tH * .3 + rs * .5) + rs * 1.4 + tH * .1;  // przesunięcie prognozy o zajęte wiersze
     }
     // prognoza na kolejne dni
@@ -1691,10 +1706,14 @@ document.addEventListener("keydown", e => {
     return bottom + infoSize * 1.5 - ty;                // wysokość całego bloku
   }
   function drawClock(){
-    reserveTop = false;
+    reserveTop = false; cornerScale = 1;
     drawClockPass();
-    // zegar sięga pod rogi ze wschodem/zachodem — rysujemy jeszcze raz z miejscem u góry
-    if (fresh() && temp.sun?.rise && clockX < cornerWidth()){ reserveTop = true; drawClockPass(); }
+    if (fresh() && temp.sun?.rise && clockX < cornerWidth()){
+      // rogi sięgają pod zegar: najpierw próbujemy je zmniejszyć (najwyżej do 65%), żeby zmieściły się obok zegara
+      for (let k = 0; k < 6 && clockX < cornerWidth() && cornerScale > .65; k++) cornerScale *= .93;
+      if (clockX >= cornerWidth()) drawClockPass();
+      else { reserveTop = true; drawClockPass(); }   // nadal za ciasno — miejsce u góry dla zmniejszonych rogów (mniej zabiera prognozie)
+    }
   }
   function drawClockPass(){
     const room = H * .92 - cornerH();
