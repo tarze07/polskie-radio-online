@@ -1554,6 +1554,43 @@ document.addEventListener("keydown", e => {
   }
   const compass = d => ["PN", "PN-WSCH", "WSCH", "PD-WSCH", "PD", "PD-ZACH", "ZACH", "PN-ZACH"][Math.round(((d % 360) + 360) % 360 / 45) % 8];
 
+  // --- faza księżyca (liczona lokalnie, bez internetu) w lewym dolnym rogu ---
+  function moonPhase(t = Date.now()){
+    const SYN = 29.530588853, ref = Date.UTC(2000, 0, 6, 18, 14);   // znany nów: 6.01.2000 18:14 UTC
+    const age = (((t - ref) / 86400000) % SYN + SYN) % SYN, p = age / SYN;
+    const illum = (1 - Math.cos(2 * Math.PI * p)) / 2;
+    const wax = p < .5;
+    const name = illum < .03 ? "NÓW" : illum > .97 ? "PEŁNIA"
+      : Math.abs(illum - .5) < .08 ? (wax ? "PIERWSZA KWADRA" : "OSTATNIA KWADRA")
+      : illum < .5 ? (wax ? "SIERP PRZYBYWAJĄCY" : "SIERP UBYWAJĄCY")
+      : (wax ? "GARB PRZYBYWAJĄCY" : "GARB UBYWAJĄCY");
+    return {p, illum, name};
+  }
+  function drawMoonDisc(x, y, r, p){
+    g.save();
+    g.fillStyle = "rgba(184,100,0,.12)"; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();   // ciemna część tarczy
+    const waxing = p < .5, k = Math.cos(2 * Math.PI * p), rx = r * Math.abs(k), crescent = k > 0;
+    if (Math.abs(p - .5) < .5 - .015){                      // przy nowiu nic nie świeci
+      g.fillStyle = AMBER; g.shadowBlur = r * .5; g.shadowColor = AMBER;
+      g.beginPath(); g.moveTo(x, y - r);
+      g.arc(x, y, r, -Math.PI / 2, Math.PI / 2, !waxing);   // oświetlona połowa: prawa (przybywa) lub lewa (ubywa)
+      g.ellipse(x, y, Math.max(rx, .01), r, 0, Math.PI / 2, -Math.PI / 2, crescent === waxing);   // linia cienia (terminator)
+      g.closePath(); g.fill();
+    }
+    g.shadowBlur = 0; g.strokeStyle = "rgba(184,100,0,.45)"; g.lineWidth = Math.max(1, r * .06);
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke();
+    g.restore();
+  }
+  const moonGeom = () => { const c = cornerGeom(); return {r: Math.max(c.ic * .32, 18), m: c.m, size: Math.max(c.size * .45, 15)}; };   // minimum czytelne na telefonie
+  const moonH = () => { const mg = moonGeom(); return mg.r * 2 + H * .03; };   // miejsce zarezerwowane na dole
+  function drawMoonCorner(){
+    const mg = moonGeom(), mp = moonPhase();
+    const x = mg.m + mg.r, y = H - H * .02 - mg.r;
+    drawMoonDisc(x, y, mg.r, mp.p);
+    label(mp.name, x + mg.r * 1.35, y - mg.size * .45, mg.size, "left", .85);
+    label(Math.round(mp.illum * 100) + "% OŚWIETLENIA", x + mg.r * 1.35, y + mg.size * .55, mg.size * .8, "left", .55);
+  }
+
   // wschód słońca w lewym górnym rogu, zachód w prawym
   let cornerScale = 1;                                 // zmniejszenie rogów, gdy nie mieszczą się obok zegara
   const cornerSize = () => Math.max(16, Math.min(H * .065, W * .05) * cornerScale);   // powiększone godziny wschodu/zachodu
@@ -1731,14 +1768,15 @@ document.addEventListener("keydown", e => {
     const portrait = H > W * 1.1, minCss = portrait ? 28 : 44;   // minimalna wysokość cyfr prognozy w pikselach ekranu
     const cssPerPx = innerWidth / W;
     let best = null, biggest = null;
+    const roomF = room - moonH();                        // prognoza mieści się nad fazą księżyca w lewym dolnym rogu
     for (let n = 7; n >= 3; n--){
       let fs = 1; h = layoutClock(scale, 0, n, fs);
-      for (let k = 0; k < 14 && h < room; k++){            // wolne miejsce na dole — powiększamy samą prognozę
+      for (let k = 0; k < 14 && h < roomF; k++){            // wolne miejsce na dole — powiększamy samą prognozę
         const h2 = layoutClock(scale, 0, n, fs * 1.08);
-        if (h2 > room || h2 <= h + .5) break;               // nie mieści się albo już nie rośnie (limit szerokości)
+        if (h2 > roomF || h2 <= h + .5) break;               // nie mieści się albo już nie rośnie (limit szerokości)
         fs *= 1.08; h = h2;
       }
-      for (let k = 0; k < 8 && h > room; k++){ fs *= .92; h = layoutClock(scale, 0, n, fs); }
+      for (let k = 0; k < 8 && h > roomF; k++){ fs *= .92; h = layoutClock(scale, 0, n, fs); }
       best = {n, fs, h, fh: lastFH};
       if (!biggest || lastFH > biggest.fh + .5) biggest = best;   // zapamiętujemy wariant z największymi cyframi
       if (lastFH * cssPerPx >= minCss) break;              // czytelne — zostajemy przy tej liczbie dni
@@ -1747,8 +1785,10 @@ document.addEventListener("keydown", e => {
     if (best.fh * cssPerPx < minCss) best = biggest;
     forecastDays = best.n;
     const top = cornerH();                               // pod wschodem i zachodem słońca w rogach
-    layoutClock(scale, Math.max(H * .03, top, top + (H - top - best.h) / 2), best.n, best.fs);
+    const bot = moonH();
+    layoutClock(scale, Math.max(H * .045, top, top + (H - top - bot - best.h) / 2), best.n, best.fs);   // margines na poświatę cyfr u góry
     drawSunCorners();
+    drawMoonCorner();
   }
   const fresh = () => temp && Date.now() - temp.at < 3 * 3600000;
 
