@@ -1696,7 +1696,7 @@ document.addEventListener("keydown", e => {
     // wiersz: wschód i zachód słońca, ciśnienie i jego tendencja
     let yF = yT;                                        // od tego miejsca liczymy prognozę (przesunięta, gdy jest wiersz)
     if (!ref && ok && (temp.press || hasAir())){
-      const rs = Math.max(13, Math.min(tH * .22, W * (portrait ? .045 : .024)));   // wielkość tekstu wierszy
+      const rs = Math.max(15, Math.min(tH * .3, W * (portrait ? .055 : .032)));   // wielkość tekstu wierszy (powiększona)
       let ry = yT + tH + tH * .3 + rs * .5;
       rowTop = ry - rs * .8;
       if (temp.press && hasAir() && sunRow(0, rs, true, "all", true) <= W * .94){
