@@ -1671,9 +1671,9 @@ document.addEventListener("keydown", e => {
     });
   }
 
-  let lastFH = 0, forecastDays = 7, clockX = 0;
+  let lastFH = 0, forecastDays = 5, clockX = 0;
   let rowTop = Infinity, rowLeft = Infinity, fcTop = Infinity;   // położenie wierszy pod temperaturą i prognozy (do obniżenia boków)
-  function layoutClock(scale, ty, n = 7, fs = 1, ref = false){
+  function layoutClock(scale, ty, n = 5, fs = 1, ref = false){
     rowTop = rowLeft = fcTop = Infinity;   // n — dni prognozy, fs — skala prognozy, ref — tylko pomiar wg dawnego układu
     g.fillStyle = "#070503"; g.fillRect(0, 0, W, H);
     const now = new Date(), p2 = n => String(n).padStart(2, "0");
@@ -1782,7 +1782,7 @@ document.addEventListener("keydown", e => {
     const cssPerPx = innerWidth / W;
     let best = null, biggest = null;
     const roomF = room;
-    for (let n = 7; n >= 3; n--){
+    for (let n = 5; n >= 3; n--){                       // najwyżej 5 dni prognozy
       let fs = 1; h = layoutClock(scale, 0, n, fs);
       for (let k = 0; k < 14 && h < roomF; k++){            // wolne miejsce na dole — powiększamy samą prognozę
         const h2 = layoutClock(scale, 0, n, fs * 1.08);
@@ -1937,6 +1937,12 @@ document.addEventListener("keydown", e => {
   // reagujemy na start/pauzę radia i zmianę stacji
   new MutationObserver(() => { syncPlay(); kick(); }).observe(document.body, {attributes: true, attributeFilter: ["class"]});
   new MutationObserver(() => { if (open) showName(); }).observe($("#nowName"), {childList: true, characterData: true, subtree: true});
+
+  // Po załadowaniu strony od razu widok zegara (pod spodem tuner, więc „wstecz” prowadzi do tunera).
+  // Pełny ekran przeglądarka pozwala włączyć dopiero po kliknięciu — służy do tego przycisk w prawym górnym rogu.
+  if (!document.body.classList.contains("amp-mode")) $("#viewBtn").click();
+  style = 3;
+  openViz();
 })();
 render();
 </script>
